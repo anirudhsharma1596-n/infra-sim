@@ -1,0 +1,99 @@
+// What the sandbox sends back. The learner's code shares the worker, so the app
+// trusts none of it and checks every message.
+import { z } from 'zod'
+import { componentTypes } from '../catalog/types.ts'
+import type { Visit } from '../engine/load/types.ts'
+import type { Call } from '../engine/logic/types.ts'
+
+const responseSchema = z.object({ status: z.number(), body: z.unknown() })
+
+const callSchema: z.ZodType<Call> = z.lazy(() =>
+  z.object({
+    component: z.string(),
+    type: z.enum(componentTypes),
+    op: z.string().optional(),
+    key: z.string().optional(),
+    status: z.number(),
+    startMs: z.number(),
+    endMs: z.number(),
+    calls: z.array(callSchema),
+    memory: z.array(z.object({ key: z.string(), hit: z.boolean() })),
+    rejected: z.boolean().optional(),
+    via: z.string().optional(),
+    blocked: z.boolean().optional(),
+  }),
+)
+
+const errorSchema = z.object({
+  component: z.string(),
+  line: z.number().nullable(),
+  message: z.string(),
+})
+
+const runSchema = z.object({
+  response: responseSchema.nullable(),
+  trace: callSchema,
+  timeMs: z.number(),
+  error: errorSchema.nullable(),
+})
+
+const sideSchema = z.enum(['read', 'write'])
+
+const visitSchema: z.ZodType<Visit> = z.lazy(() =>
+  z.object({
+    component: z.string(),
+    side: sideSchema,
+    rejected: z.boolean(),
+    stages: z.array(z.array(visitSchema).max(200)).max(200),
+    via: z.string().optional(),
+    blocked: z.boolean().optional(),
+  }),
+)
+
+const variantSchema = z.object({
+  decisions: z
+    .array(
+      z.discriminatedUnion('kind', [
+        z.object({
+          kind: z.literal('call'),
+          component: z.string(),
+          side: sideSchema,
+          ok: z.boolean(),
+        }),
+        z.object({ kind: z.literal('lookup'), group: z.string(), hit: z.boolean() }),
+      ]),
+    )
+    .max(16),
+  root: visitSchema,
+  ok: z.boolean(),
+})
+
+const profileSchema = z.object({
+  name: z.string(),
+  variants: z.array(variantSchema).min(1).max(128),
+  groups: z
+    .array(
+      z.object({
+        id: z.string(),
+        holder: z.string(),
+        inMemory: z.boolean(),
+        key: z.string(),
+        items: z.enum(['videos', 'users']).nullable(),
+        ttlSeconds: z.number().nonnegative().nullable(),
+        filled: z.boolean(),
+      }),
+    )
+    .max(500),
+  error: errorSchema.nullable(),
+})
+
+export const messageSchema = z.discriminatedUnion('type', [
+  /** The sealed frame has loaded and can take the job. */
+  z.object({ type: z.literal('ready') }),
+  z.object({ type: z.literal('enter'), test: z.number(), component: z.string() }),
+  z.object({ type: z.literal('done'), runs: z.array(runSchema) }),
+  z.object({ type: z.literal('profiled'), profiles: z.array(profileSchema).max(20) }),
+  z.object({ type: z.literal('crashed'), message: z.string() }),
+])
+
+export type SandboxMessage = z.infer<typeof messageSchema>

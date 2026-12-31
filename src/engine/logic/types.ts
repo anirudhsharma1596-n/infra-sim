@@ -1,0 +1,131 @@
+import type { ComponentType } from '../../catalog/types.ts'
+import type { ScenarioLoad, Side } from '../load/types.ts'
+import type { NetworkRules } from '../network.ts'
+import type { Project, ProjectEdge } from '../project.ts'
+import type { VirtualClock } from './clock.ts'
+
+export interface SimResponse {
+  status: number
+  body: unknown
+}
+
+export type Send = (to: string, message: unknown) => Promise<SimResponse>
+
+/** What a component keeps between requests. Lookups are recorded as hits or misses. */
+export interface Memory {
+  get: (key: string) => unknown
+  set: (key: string, value: unknown) => void
+  delete: (key: string) => void
+}
+
+export type Handle = (request: unknown, send: Send, memory: Memory) => unknown
+
+/** One visit to a component, with the visits it caused. */
+export interface Call {
+  component: string
+  type: ComponentType
+  op?: string
+  key?: string
+  status: number
+  /** Milliseconds since the request left Users. */
+  startMs: number
+  endMs: number
+  calls: Call[]
+  memory: { key: string; hit: boolean }[]
+  /** Turned away by a full component. Only in load profiles. */
+  rejected?: boolean
+  /** The virtual network, when the call went out through its NAT gateway. */
+  via?: string
+  /** The NAT gateway was down. Only in load profiles. */
+  blocked?: boolean
+}
+
+/** Lets a load profile decide how things turn out, so it can find every path. */
+export interface Control {
+  /** True turns this call away. */
+  rejects: (component: string, side: Side) => boolean
+  /** A lookup in a Cache or in memory. Undefined is a miss. */
+  lookup: (holder: string, key: string, inMemory: boolean) => { value: unknown } | undefined
+  wrote: (
+    holder: string,
+    key: string,
+    inMemory: boolean,
+    value: unknown,
+    ttlSeconds: number | null,
+  ) => void
+}
+
+export interface CodeError {
+  component: string
+  line: number | null
+  message: string
+}
+
+export interface LogicRequest {
+  request: { path: string; token?: string }
+  /** Component types that can receive it from Users, best first. */
+  entry: ComponentType[]
+  /** Component types that are unavailable during this request. */
+  down?: ComponentType[]
+}
+
+export interface RequestRun {
+  response: SimResponse | null
+  /** The request as it left Users. */
+  trace: Call
+  timeMs: number
+  /** The first mistake met, in the code or the wiring. */
+  error: CodeError | null
+}
+
+export interface ScenarioData {
+  database: Record<string, unknown>
+  storage: Record<string, unknown>
+  recommendations: unknown
+}
+
+export interface ScenarioTest extends LogicRequest {
+  id: string
+  name: string
+  expects: string
+  /** Why the run fails this test, or null if it passes. */
+  check: (run: RequestRun) => string | null
+}
+
+export interface Scenario {
+  id: string
+  title: string
+  brief: string
+  createProject: () => Project
+  tests: ScenarioTest[]
+  data: ScenarioData
+  starterCode: Partial<Record<ComponentType, string>>
+  load: ScenarioLoad
+  /** What the learner should know about each component in this scenario. */
+  notes: Partial<Record<ComponentType, string>>
+}
+
+/** Everything a logic run needs, as plain data that can be sent to the sandbox. */
+export interface LogicJob {
+  kind: 'tests'
+  seed: number
+  design: {
+    nodes: { id: string; type: ComponentType; code: string }[]
+    edges: ProjectEdge[]
+    network?: NetworkRules
+  }
+  requests: LogicRequest[]
+  data: ScenarioData
+}
+
+export interface LogicHost {
+  clock: VirtualClock
+  /** Resolves once every pending promise callback has run. */
+  nextTurn: () => Promise<void>
+  /** Turns a component's code into its handle function, or throws. */
+  load: (id: string, code: string) => Handle
+  /** The line of a component's code that an error came from. */
+  lineOf: (error: unknown, id: string) => number | null
+  /** Told before a component's code runs, so a hung run can name it. */
+  onEnter?: (request: number, component: string) => void
+}

@@ -1,0 +1,11 @@
+{
+  // The engine is checked again without the DOM or any ambient types,
+  // so browser APIs cannot creep into it.
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "tsBuildInfoFile": "./node_modules/.tmp/tsconfig.engine.tsbuildinfo",
+    "lib": ["ES2023"],
+    "types": []
+  },
+  "include": ["src/engine"]
+}

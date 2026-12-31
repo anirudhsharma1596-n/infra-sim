@@ -1,0 +1,26 @@
+// Rough times, in milliseconds. Providers don't publish these, so every one is
+// an estimate.
+import type { ComponentType } from '../types.ts'
+import { guess, type Fact } from './types.ts'
+
+/** Time a component takes on one request, not counting the calls it makes. */
+export const serviceMs: Record<ComponentType, Fact> = {
+  users: guess(0),
+  'api-gateway': guess(5),
+  'load-balancer': guess(1),
+  'virtual-network': guess(0),
+  cdn: guess(2),
+  'app-server': guess(10),
+  cache: guess(1),
+  database: guess(8),
+  // Kept below AWS's guidance so results match the earlier milestone.
+  'object-storage': guess(30, 'AWS says small files typically take 100–200 ms'),
+  'ai-model': guess(800),
+}
+
+/** Network time for a message to cross one arrow, in either direction. */
+export const hopMs = guess(1)
+/** Added when a call goes to another zone. */
+export const crossZoneMs = guess(1)
+/** How long a user waits before giving up. */
+export const timeoutMs = guess(10_000)

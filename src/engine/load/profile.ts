@@ -1,0 +1,167 @@
+// Finds every path a request can take, by running it again and again and
+// choosing how things turn out: each cache lookup hits or misses, and each call
+// is answered or turned away. Runs in the sandbox, as it runs the learner's code.
+import { runOne } from '../logic/run.ts'
+import type { Call, CodeError, Control, LogicHost, RequestRun } from '../logic/types.ts'
+import type {
+  Decision,
+  KeyGroup,
+  LoadRequest,
+  ProfileJob,
+  RequestProfile,
+  Side,
+  Variant,
+  Visit,
+} from './types.ts'
+
+const MAX_PATHS = 128
+/** Choices after this many in one request go the usual way, so retries end. */
+const MAX_CHOICES = 16
+
+/** One choice made during a run. `flipped` means a hit, or a call turned away. */
+type Choice = { flipped: boolean } & (
+  | { kind: 'call'; component: string; side: Side }
+  | { kind: 'lookup'; store: string; holder: string; inMemory: boolean; key: string }
+)
+
+type Written = Map<string, { value: unknown; ttlSeconds: number | null }>
+
+async function explore(
+  job: ProfileJob,
+  host: LogicHost,
+  request: LoadRequest,
+  sample: number,
+  index: number,
+  script: boolean[],
+  written: Written,
+) {
+  const choices: Choice[] = []
+  /** Written during this run, so finding it again is not a choice. */
+  const own = new Map<string, unknown>()
+  const decide = () => choices.length < MAX_CHOICES && (script[choices.length] ?? false)
+
+  const control: Control = {
+    rejects(component, side) {
+      const flipped = decide()
+      if (choices.length < MAX_CHOICES) choices.push({ kind: 'call', component, side, flipped })
+      return flipped
+    },
+    lookup(holder, key, inMemory) {
+      const store = `${holder}|${inMemory ? 'memory' : 'cache'}|${key}`
+      if (own.has(store)) return { value: own.get(store) }
+      const flipped = decide() && written.has(store)
+      if (choices.length < MAX_CHOICES) {
+        choices.push({ kind: 'lookup', store, holder, inMemory, key, flipped })
+      }
+      return flipped ? { value: written.get(store)!.value } : undefined
+    },
+    wrote(holder, key, inMemory, value, ttlSeconds) {
+      const store = `${holder}|${inMemory ? 'memory' : 'cache'}|${key}`
+      own.set(store, value)
+      // The first write is kept: it comes from the run where everything worked.
+      if (!written.has(store)) written.set(store, { value, ttlSeconds })
+    },
+  }
+
+  const item = { request: request.samples[sample]!, entry: request.entry }
+  const run = await runOne(job, host, item, index, control)
+  return { run, choices }
+}
+
+/** Calls that overlap in time were made together. */
+function stages(calls: Call[]): Visit[][] {
+  const result: Visit[][] = []
+  let end = -Infinity
+  for (const call of [...calls].sort((a, b) => a.startMs - b.startMs)) {
+    if (call.startMs >= end) result.push([])
+    result.at(-1)!.push(toVisit(call))
+    end = Math.max(end, call.endMs)
+  }
+  return result
+}
+
+const toVisit = (call: Call): Visit => ({
+  component: call.component,
+  side: call.type === 'database' && call.op === 'put' ? 'write' : 'read',
+  rejected: call.rejected ?? false,
+  stages: stages(call.calls),
+  ...(call.via && { via: call.via }),
+  ...(call.blocked && { blocked: true }),
+})
+
+const succeeded = ({ response }: RequestRun) =>
+  response !== null && response.status >= 200 && response.status < 300
+
+async function profileRequest(
+  job: ProfileJob,
+  host: LogicHost,
+  request: LoadRequest,
+  index: number,
+): Promise<RequestProfile> {
+  const written: Written = new Map()
+  const variants: Variant[] = []
+  const groups = new Map<string, { group: KeyGroup; store: string }>()
+  const queue: boolean[][] = [[]]
+  /** Hits that can't happen until something writes the key. */
+  let waiting: { store: string; script: boolean[] }[] = []
+  let error: CodeError | null = null
+
+  while (queue.length > 0 && variants.length < MAX_PATHS) {
+    const script = queue.shift()!
+    // Two runs that differ only in the video or user show which keys depend on it.
+    const first = await explore(job, host, request, 0, index, script, written)
+    const second = await explore(job, host, request, 1, index, script, written)
+    const { run, choices } = first
+
+    const decisions = choices.map((choice, i): Decision => {
+      if (choice.kind === 'call') {
+        const { component, side, flipped } = choice
+        return { kind: 'call', component, side, ok: !flipped }
+      }
+      const other = second.choices[i]
+      const perItem = other?.kind === 'lookup' && other.store !== choice.store
+      const id = perItem ? `${request.name}|${choice.store}` : choice.store
+      if (!groups.has(id)) {
+        const { holder, inMemory, key } = choice
+        const items = perItem ? request.varies : null
+        groups.set(id, {
+          store: choice.store,
+          group: { id, holder, inMemory, key, items, ttlSeconds: null, filled: false },
+        })
+      }
+      return { kind: 'lookup', group: id, hit: choice.flipped }
+    })
+    variants.push({ decisions, root: toVisit(run.trace), ok: succeeded(run) })
+
+    // Mistakes met only because a call was turned away are just failures.
+    if (!choices.some((choice) => choice.kind === 'call' && choice.flipped)) error ??= run.error
+
+    for (let i = script.length; i < choices.length; i++) {
+      const choice = choices[i]!
+      const flipped = [...choices.slice(0, i).map((made) => made.flipped), true]
+      if (choice.kind === 'call') queue.push(flipped)
+      else waiting.push({ store: choice.store, script: flipped })
+    }
+    queue.push(...waiting.filter((item) => written.has(item.store)).map((item) => item.script))
+    waiting = waiting.filter((item) => !written.has(item.store))
+  }
+
+  return {
+    name: request.name,
+    variants,
+    groups: [...groups.values()].map(({ group, store }) => ({
+      ...group,
+      ttlSeconds: written.get(store)?.ttlSeconds ?? null,
+      filled: written.has(store),
+    })),
+    error,
+  }
+}
+
+export async function runProfile(job: ProfileJob, host: LogicHost): Promise<RequestProfile[]> {
+  const profiles: RequestProfile[] = []
+  for (const [index, request] of job.requests.entries()) {
+    profiles.push(await profileRequest(job, host, request, index))
+  }
+  return profiles
+}

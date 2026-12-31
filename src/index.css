@@ -1,0 +1,109 @@
+/* The canvas library's styles sit above Tailwind's reset and below its utilities. */
+@layer theme, base, xyflow, components, utilities;
+
+@import 'tailwindcss';
+@import '@xyflow/react/style.css';
+
+/* Make `dark:` classes follow the toggle, not just the system setting. */
+@custom-variant dark (&:where([data-theme='dark'], [data-theme='dark'] *));
+
+/* Colours by role. Components use these (bg-page, text-ink) instead of fixed
+   shades, so every screen works in both themes. */
+:root {
+  color-scheme: light;
+  --page: #f8fafc;
+  --surface: #ffffff;
+  --line: #e2e8f0;
+  --ink: #0f172a;
+  --muted: #475569;
+  --pass: #15803d;
+  --fail: #b91c1c;
+  --code-keyword: #7c3aed;
+  --code-string: #166534;
+  --code-number: #b45309;
+  --code-comment: #64748b;
+  --code-function: #1d4ed8;
+  --warn: #a16207;
+  /* Chart colours, checked for colour blindness and contrast. */
+  --series-1: #257de0;
+  --series-2: #f47230;
+  --p50: #6aabf1;
+  --p95: #257de0;
+  --p99: #0f4a96;
+  --grid: #e2e8f0;
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --page: #2b2b2e;
+  --surface: #353539;
+  --line: #4b4b51;
+  --ink: #ececef;
+  --muted: #b8b8c0;
+  --pass: #6ee7a0;
+  --fail: #ffa4a4;
+  --code-keyword: #c9a8ff;
+  --code-string: #9fe0a6;
+  --code-number: #ffc98a;
+  --code-comment: #a2a2ac;
+  --code-function: #9cc4ff;
+  --warn: #fcd34d;
+  --series-1: #338ced;
+  --series-2: #e76624;
+  --p50: #2f7fd8;
+  --p95: #6aabf1;
+  --p99: #cce3fd;
+  --grid: #4b4b51;
+}
+
+@theme inline {
+  --color-page: var(--page);
+  --color-surface: var(--surface);
+  --color-line: var(--line);
+  --color-ink: var(--ink);
+  --color-muted: var(--muted);
+  --color-pass: var(--pass);
+  --color-fail: var(--fail);
+  --color-warn: var(--warn);
+}
+
+body {
+  background: var(--page);
+  color: var(--ink);
+}
+
+/* The library's own dark background is nearly black, so use our greys. */
+.react-flow {
+  --xy-background-color: var(--page);
+  --xy-background-pattern-color: var(--line);
+  --xy-edge-stroke: var(--muted);
+  --xy-edge-stroke-selected: var(--ink);
+  --xy-edge-stroke-width: 1.5;
+  --xy-connectionline-stroke: var(--muted);
+  --xy-handle-background-color: var(--muted);
+  --xy-handle-border-color: var(--surface);
+  --xy-controls-button-background-color: var(--surface);
+  --xy-controls-button-background-color-hover: var(--page);
+  --xy-controls-button-color: var(--ink);
+  --xy-controls-button-color-hover: var(--ink);
+  --xy-controls-button-border-color: var(--line);
+  --xy-attribution-background-color: transparent;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .react-flow__edge.animated path {
+    animation: none;
+  }
+}
+
+/* Big enough to grab with a finger. */
+.react-flow__handle {
+  width: 12px;
+  height: 12px;
+}
+
+.react-flow__node:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 3px;
+  border-radius: 0.5rem;
+}

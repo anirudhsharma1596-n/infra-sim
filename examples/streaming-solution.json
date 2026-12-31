@@ -1,0 +1,166 @@
+{
+  "version": 1,
+  "scenarioId": "streaming",
+  "provider": "aws",
+  "seed": 1,
+  "nodes": [
+    {
+      "id": "users",
+      "type": "users",
+      "x": 0,
+      "y": 0,
+      "params": {
+        "aws": {},
+        "azure": {}
+      }
+    },
+    {
+      "id": "gateway",
+      "type": "api-gateway",
+      "x": 240,
+      "y": -90,
+      "params": {
+        "aws": {},
+        "azure": {}
+      },
+      "code": "async function handle(req, send, memory) {\n  if (!req.token) return { status: 401, body: 'Please log in' }\n  return await send('lb', req)\n}\n"
+    },
+    {
+      "id": "cdn",
+      "type": "cdn",
+      "x": 240,
+      "y": 90,
+      "params": {
+        "aws": {},
+        "azure": {}
+      },
+      "code": "async function handle(req, send, memory) {\n  const saved = memory.get(req.path)\n  if (saved) return { status: 200, body: saved }\n\n  const file = await send('storage', { op: 'get', key: req.path })\n  if (file.status === 200) memory.set(req.path, file.body)\n  return file\n}\n"
+    },
+    {
+      "id": "lb",
+      "type": "load-balancer",
+      "x": 480,
+      "y": -90,
+      "params": {
+        "aws": {},
+        "azure": {}
+      }
+    },
+    {
+      "id": "app",
+      "type": "app-server",
+      "x": 720,
+      "y": -90,
+      "params": {
+        "aws": {
+          "zones": "2"
+        },
+        "azure": {}
+      },
+      "code": "async function handle(req, send, memory) {\n  if (req.path === '/catalog') {\n    const cached = await send('cache', { op: 'get', key: 'catalog' })\n    if (cached.status === 200) return cached\n\n    const stored = await send('db', { op: 'get', key: 'catalog' })\n    // Only keep a good answer, or an error would be served for a minute.\n    if (stored.status === 200) {\n      await send('cache', { op: 'set', key: 'catalog', value: stored.body, ttlSeconds: 60 })\n    }\n    return stored\n  }\n\n  if (req.path === '/recommend') {\n    const history = await send('db', { op: 'get', key: 'history:' + req.token })\n    const picks = await send('ai', { op: 'recommend', history: history.body })\n    if (picks.status === 200) return picks\n\n    // The AI model is unavailable: fall back to what is popular.\n    const popular = await send('db', { op: 'get', key: 'popular' })\n    return { status: 200, body: popular.body }\n  }\n\n  return { status: 404, body: 'Not found' }\n}\n"
+    },
+    {
+      "id": "storage",
+      "type": "object-storage",
+      "x": 480,
+      "y": 90,
+      "params": {
+        "aws": {},
+        "azure": {}
+      }
+    },
+    {
+      "id": "cache",
+      "type": "cache",
+      "x": 960,
+      "y": -200,
+      "params": {
+        "aws": {
+          "replicas": 1,
+          "zones": "2"
+        },
+        "azure": {}
+      }
+    },
+    {
+      "id": "db",
+      "type": "database",
+      "x": 960,
+      "y": -90,
+      "params": {
+        "aws": {},
+        "azure": {}
+      }
+    },
+    {
+      "id": "ai",
+      "type": "ai-model",
+      "x": 960,
+      "y": 20,
+      "params": {
+        "aws": {},
+        "azure": {}
+      }
+    },
+    {
+      "id": "vpc",
+      "type": "virtual-network",
+      "x": 720,
+      "y": 90,
+      "params": {
+        "aws": {
+          "appSubnet": "private",
+          "nat": "per-zone",
+          "endpoints": true
+        },
+        "azure": {}
+      }
+    }
+  ],
+  "edges": [
+    {
+      "from": "users",
+      "to": "gateway"
+    },
+    {
+      "from": "users",
+      "to": "cdn"
+    },
+    {
+      "from": "gateway",
+      "to": "lb"
+    },
+    {
+      "from": "lb",
+      "to": "app"
+    },
+    {
+      "from": "cdn",
+      "to": "storage"
+    },
+    {
+      "from": "app",
+      "to": "cache"
+    },
+    {
+      "from": "app",
+      "to": "db"
+    },
+    {
+      "from": "app",
+      "to": "ai"
+    }
+  ],
+  "traffic": {
+    "rps": 5000,
+    "mix": {
+      "video": 0.6,
+      "catalog": 0.3,
+      "recommend": 0.1
+    },
+    "durationS": 60,
+    "pattern": "steady",
+    "averageRps": 500
+  },
+  "failures": []
+}

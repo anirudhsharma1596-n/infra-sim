@@ -1,0 +1,320 @@
+import { assumed } from '../../catalog/facts/aws.ts'
+import { crossZoneMs, hopMs, timeoutMs } from '../../catalog/facts/latency.ts'
+import { setupOf } from '../../catalog/setup.ts'
+import { displayName } from '../../engine/design.ts'
+import type { LoadResult } from '../../engine/load/types.ts'
+import { errorText } from '../../engine/logic/judge.ts'
+import { streaming } from '../../scenarios/streaming/index.ts'
+import { useDesignStore } from '../../store/designStore.ts'
+import { useDockStore } from '../../store/dockStore.ts'
+import { useLoadStore, type LoadRun } from '../../store/loadStore.ts'
+import { loadSignature } from '../../store/signature.ts'
+import { describeSize } from '../describeSize.ts'
+import { count, money, nines, percent, time } from '../format.ts'
+import { Availability, CostResults } from './CostResults.tsx'
+import { Failures } from './Failures.tsx'
+import { LoadCharts } from './LoadCharts.tsx'
+import { Review } from './Review.tsx'
+import { button } from './styles.ts'
+import { TrafficControls } from './TrafficControls.tsx'
+
+const heading = 'text-xs font-semibold tracking-wide text-muted uppercase'
+const cell = 'border-b border-line px-2 py-1'
+
+const missed = (result: LoadResult) =>
+  Object.values(result.summary.types).filter((type) => !type.meets)
+
+export function LoadPanel() {
+  const { running, latest, kept, failure, ranSignature, second } = useLoadStore()
+  const project = useDesignStore((state) => state.project)
+  const stale = latest !== null && ranSignature !== loadSignature(project)
+
+  let status = 'Run the load test to see how your design copes with this traffic.'
+  if (running) status = 'Running…'
+  else if (latest) {
+    const labels = missed(latest.result).map((type) => type.label)
+    status = labels.length
+      ? `✗ Misses the targets for ${labels.join(' and ')}`
+      : '✓ Meets every target'
+    if (stale) status += '. Something has changed since, so run again.'
+  }
+
+  return (
+    <div className="flex flex-col gap-3 p-3 text-sm">
+      <TrafficControls />
+      <Failures />
+      <button
+        type="button"
+        className={`${button} self-start border-ink font-semibold`}
+        disabled={running}
+        onClick={() => void useLoadStore.getState().run()}
+      >
+        ▶ Run load test
+      </button>
+      <Review />
+      {failure && (
+        <p role="alert" className="rounded-md border border-fail px-2 py-1.5">
+          <span aria-hidden="true">⚠ </span>
+          {failure}
+        </p>
+      )}
+      <p aria-live="polite" className="font-medium">
+        {status}
+      </p>
+      {latest && (
+        <>
+          <Events result={latest.result} />
+          <Results result={latest.result} />
+          <Compare latest={latest} kept={kept} />
+          {!stale && <Playback result={latest.result} />}
+          <LoadCharts result={latest.result} second={second} />
+          {latest.result.cost && (
+            <CostResults cost={latest.result.cost} averageRps={latest.traffic.averageRps} />
+          )}
+          {!stale && <Availability result={latest.result} />}
+        </>
+      )}
+      <Assumptions />
+    </div>
+  )
+}
+
+function Events({ result }: { result: LoadResult }) {
+  if (!result.events.length) return null
+  return (
+    <section aria-label="What happened">
+      <h4 className={heading}>What happened</h4>
+      <ol className="flex flex-col gap-0.5" data-testid="events">
+        {result.events.map((event, i) => (
+          <li key={i}>
+            <span className="text-muted tabular-nums">Second {event.second}:</span> {event.text}
+          </li>
+        ))}
+      </ol>
+    </section>
+  )
+}
+
+function Results({ result }: { result: LoadResult }) {
+  return (
+    <div className="flex flex-col items-start gap-2" data-testid="load-results">
+      <p>
+        <strong>Bottleneck: </strong>
+        {result.bottleneck.text}
+      </p>
+      {result.errors.map((error) => (
+        <div key={errorText(error)} className="flex flex-wrap items-center gap-2">
+          <span>{errorText(error)}</span>
+          {error.line !== null && (
+            <button
+              type="button"
+              className={button}
+              onClick={() => useDockStore.getState().openCode(error.component, error.line!)}
+            >
+              Show {error.component}, line {error.line}
+            </button>
+          )}
+        </div>
+      ))}
+      <div className="w-full overflow-x-auto">
+        <table className="w-full text-left tabular-nums">
+          <caption className="sr-only">
+            Results for each kind of request, over the whole run
+          </caption>
+          <thead className="text-xs text-muted">
+            <tr>
+              {['Request', 'p50', 'p95', 'p99', 'p99 target', 'Errors', 'Result'].map((title) => (
+                <th key={title} scope="col" className={cell}>
+                  {title}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {Object.entries(result.summary.types).map(([name, type]) => (
+              <tr key={name} data-testid={`load-${name}`}>
+                <th scope="row" className={`${cell} font-medium`}>
+                  {type.label}
+                </th>
+                <td className={cell}>{time(type.p50Ms)}</td>
+                <td className={cell}>{time(type.p95Ms)}</td>
+                <td className={cell}>{time(type.p99Ms)}</td>
+                <td className={cell}>under {time(type.targetP99Ms)}</td>
+                <td className={cell}>{percent(type.errorRate)}</td>
+                <td className={`${cell} font-semibold ${type.meets ? 'text-pass' : 'text-fail'}`}>
+                  {type.meets ? '✓ Meets' : '✗ Misses'}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <p className="text-xs text-muted">
+        Errors must be under {percent(streaming.load.maxErrorRate)}. Latency counts answered
+        requests only. All of this is an estimate from a model, not a measurement.
+      </p>
+      <Hits result={result} />
+    </div>
+  )
+}
+
+function Hits({ result }: { result: LoadResult }) {
+  if (result.hitRatios.length === 0) return <p className="text-muted">Nothing is cached.</p>
+
+  return (
+    <ul className="flex flex-col gap-0.5">
+      {result.hitRatios.map((hit) => (
+        <li key={`${hit.holder}${hit.key}`}>
+          <code>
+            {hit.holder}
+            {hit.inMemory ? ' memory' : ''}
+          </code>
+          , <code>{hit.key}</code>
+          {hit.items && ` and other ${hit.items}`}: <strong>{percent(hit.ratio)}</strong> of lookups
+          hit
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+function Compare({ latest, kept }: { latest: LoadRun; kept: LoadRun | null }) {
+  const { keep, forget } = useLoadStore.getState()
+
+  const rows: [string, (run: LoadRun) => string][] = [
+    ['Peak requests/s', (run) => count(run.traffic.rps)],
+    ['Cost a month', (run) => (run.result.cost ? money(run.result.cost.totalUsd) : '—')],
+    ['Answered/s, on average', (run) => count(run.result.summary.throughput)],
+    ['p50', (run) => time(run.result.summary.p50Ms)],
+    ['p95', (run) => time(run.result.summary.p95Ms)],
+    ['p99', (run) => time(run.result.summary.p99Ms)],
+    ['Errors', (run) => percent(run.result.summary.errorRate)],
+    ...Object.entries(latest.result.summary.types).flatMap(
+      ([name, type]): [string, (run: LoadRun) => string][] => [
+        [`${type.label} p99`, (run) => time(run.result.summary.types[name]?.p99Ms ?? null)],
+        [`${type.label} errors`, (run) => percent(run.result.summary.types[name]?.errorRate ?? 0)],
+      ],
+    ),
+    ...Object.entries(latest.result.summary.types).map(
+      ([name, type]): [string, (run: LoadRun) => string] => [
+        `${type.label} availability`,
+        (run) => {
+          const share = run.result.availability[name]
+          return share === undefined ? '—' : nines(share)
+        },
+      ],
+    ),
+    ['Bottleneck', (run) => run.result.bottleneck.text],
+  ]
+
+  return (
+    <div className="flex flex-col items-start gap-2">
+      <div className="flex gap-2">
+        <button type="button" className={button} disabled={kept === latest} onClick={keep}>
+          {kept === latest ? 'Kept' : 'Keep to compare'}
+        </button>
+        {kept && (
+          <button type="button" className={button} onClick={forget}>
+            Forget the kept run
+          </button>
+        )}
+      </div>
+      {kept && kept !== latest && (
+        <div className="w-full overflow-x-auto">
+          <table className="w-full text-left tabular-nums" data-testid="comparison">
+            <caption className="sr-only">The kept run beside the latest run</caption>
+            <thead className="text-xs text-muted">
+              <tr>
+                <td className={cell} />
+                <th scope="col" className={cell}>
+                  Kept
+                </th>
+                <th scope="col" className={cell}>
+                  Latest
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map(([label, value]) => (
+                <tr key={label}>
+                  <th scope="row" className={`${cell} font-medium`}>
+                    {label}
+                  </th>
+                  <td className={cell}>{value(kept)}</td>
+                  <td className={cell}>{value(latest)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  )
+}
+
+function Playback({ result }: { result: LoadResult }) {
+  const second = useLoadStore((state) => state.second)
+  const playing = useLoadStore((state) => state.playing)
+  const { showSecond, togglePlay } = useLoadStore.getState()
+
+  return (
+    <div className="flex flex-wrap items-center gap-3">
+      <button type="button" className={button} onClick={togglePlay}>
+        {playing ? '❚❚ Pause' : '▶ Play'}
+      </button>
+      <label className="flex min-w-0 flex-1 items-center gap-2">
+        <span className="whitespace-nowrap">Canvas shows second {second}</span>
+        <input
+          type="range"
+          className="min-w-24 flex-1"
+          min={0}
+          max={result.ticks.length - 1}
+          value={second}
+          onChange={(event) => showSecond(Number(event.target.value))}
+        />
+      </label>
+    </div>
+  )
+}
+
+function Assumptions() {
+  const project = useDesignStore((state) => state.project)
+  const { audience, requests } = streaming.load
+  const sized = project.nodes.flatMap((node) => {
+    const { model } = setupOf(project, node)
+    return model ? [{ node, model }] : []
+  })
+
+  return (
+    <details>
+      <summary className={`${heading} cursor-pointer`}>What these numbers assume</summary>
+      <ul className="mt-1 flex list-disc flex-col gap-1 pl-4 text-muted">
+        {sized.map(({ node, model }) => (
+          <li key={node.id}>
+            <span className="text-ink">{displayName(node)}:</span> {describeSize(node.type, model)}
+          </li>
+        ))}
+        <li>
+          Sizes come from each component's settings. Select one to see its numbers, with their
+          sources. Times taken are all estimates.
+        </li>
+        <li>
+          {count(audience.videos)} videos and {count(audience.users)} users, the popular ones asked
+          for far more often (made up).
+        </li>
+        <li>
+          Responses of{' '}
+          {requests
+            .map((request) => `${count(request.responseKb)} KB (${request.label.toLowerCase()})`)
+            .join(', ')}
+          , and {assumed.natKbPerCall.value} KB for each call through NAT (estimate).
+        </li>
+        <li>
+          {hopMs.value} ms to cross each arrow, {crossZoneMs.value} ms more between zones, and users
+          give up after {time(timeoutMs.value)} (estimate).
+        </li>
+        <li>Caches have had time to fill. Only caching through memory or a Cache counts.</li>
+      </ul>
+    </details>
+  )
+}

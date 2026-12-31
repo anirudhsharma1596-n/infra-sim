@@ -1,0 +1,87 @@
+// Puts together what the two steps of a load run need.
+import { assumed } from '../../catalog/facts/aws.ts'
+import { crossZoneMs, hopMs, timeoutMs } from '../../catalog/facts/latency.ts'
+import { networkOf, setupOf } from '../../catalog/setup.ts'
+import { displayName } from '../design.ts'
+import { designOf } from '../logic/job.ts'
+import type { Scenario } from '../logic/types.ts'
+import type { Project } from '../project.ts'
+import type { LoadInput, ProfileJob, RequestProfile } from './types.ts'
+
+export function buildProfileJob(project: Project, scenario: Scenario): ProfileJob {
+  const { data, load } = scenario
+  return {
+    kind: 'profile',
+    seed: project.seed,
+    design: designOf(project, scenario),
+    requests: load.requests.map(({ name, entry, samples, varies }) => ({
+      name,
+      entry,
+      samples,
+      varies,
+    })),
+    data: {
+      ...data,
+      database: { ...data.database, ...load.data.database },
+      storage: { ...data.storage, ...load.data.storage },
+    },
+  }
+}
+
+export function buildLoadInput(
+  project: Project,
+  scenario: Scenario,
+  profiles: RequestProfile[],
+): LoadInput {
+  const { load } = scenario
+  const setups = project.nodes.map((node) => ({ node, ...setupOf(project, node) }))
+  const network = networkOf(project)
+  // Prices and promises are only in for AWS so far.
+  const priced = project.provider === 'aws'
+
+  return {
+    seed: project.seed,
+    traffic: project.traffic,
+    nodes: project.nodes.map((node) => ({ id: node.id, name: displayName(node) })),
+    models: Object.fromEntries(
+      setups.flatMap(({ node, model }) => (model ? [[node.id, model] as const] : [])),
+    ),
+    profiles,
+    requests: load.requests.map(({ name, label, p99Ms, responseKb }) => ({
+      name,
+      label,
+      p99Ms,
+      responseKb,
+    })),
+    audience: load.audience,
+    maxErrorRate: load.maxErrorRate,
+    hopMs: hopMs.value,
+    timeoutMs: timeoutMs.value,
+    failures: project.failures,
+    ...(network && {
+      network: { id: network.rules.id, nat: network.rules.nat, zones: network.zones },
+    }),
+    // A load balancer and a cache's main node each sit in one place per request.
+    zones: Object.fromEntries(
+      setups.flatMap(({ node, model }) => {
+        if (node.type === 'load-balancer' || node.type === 'cache') return [[node.id, 1] as const]
+        const fleet = model?.kind === 'pool' ? model.fleet : undefined
+        return fleet ? [[node.id, fleet.zones] as const] : []
+      }),
+    ),
+    crossZoneMs: crossZoneMs.value,
+    ...(priced && {
+      billing: {
+        averageRps: project.traffic.averageRps,
+        charges: Object.fromEntries(setups.map(({ node, charges }) => [node.id, charges])),
+        natKbPerCall: assumed.natKbPerCall.value,
+        files: project.nodes
+          .filter((node) => node.type === 'object-storage')
+          .map((node) => node.id),
+      },
+      promises: Object.fromEntries(
+        setups.flatMap(({ node, promise }) => (promise ? [[node.id, promise.value] as const] : [])),
+      ),
+    }),
+  }
+}
