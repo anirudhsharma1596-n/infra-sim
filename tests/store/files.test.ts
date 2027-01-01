@@ -19,6 +19,18 @@ describe('readProjectFile', () => {
     expect(marked).toEqual(['gateway', 'cdn', 'app'])
   })
 
+  it('marks imported Python too', async () => {
+    const project = referenceProject()
+    const cdn = project.nodes.find((node) => node.id === 'cdn')!
+    delete cdn.code
+
+    const result = await readProjectFile(file(project))
+
+    if (!result.ok) throw new Error(result.reason)
+    const marked = result.project.nodes.filter((node) => node.unreviewed).map((node) => node.id)
+    expect(marked).toContain('cdn')
+  })
+
   it.each([
     ['streaming', referenceProject],
     ['url-shortener', shortener],

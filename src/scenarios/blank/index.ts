@@ -82,6 +82,20 @@ const handler = `async function handle(req, send) {
 }
 `
 
+const pythonHandler = `async def handle(req, send, memory):
+    # Answer the request here. await send(id, message) calls a connected box.
+    return {'status': 200, 'body': 'Not written yet'}
+`
+
+/** Any box that runs code starts the same way. */
+const everyBox = (code: string) => ({
+  'api-gateway': code,
+  cdn: code,
+  'app-server': code,
+  agent: code,
+  tool: code,
+})
+
 export function createBlankProject(): Project {
   return {
     version: 1,
@@ -125,13 +139,8 @@ export function blankScenario({
     createProject: createBlankProject,
     tests: testsOf(requests),
     data: { database: stored, storage: stored, recommendations: ['A first pick', 'A second pick'] },
-    starterCode: {
-      'api-gateway': handler,
-      cdn: handler,
-      'app-server': handler,
-      agent: handler,
-      tool: handler,
-    },
+    starterCode: everyBox(handler),
+    python: { starterCode: everyBox(pythonHandler) },
     load: {
       requests: requests.map((request) => ({
         name: request.name,

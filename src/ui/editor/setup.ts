@@ -1,8 +1,10 @@
 import type { CompletionContext } from '@codemirror/autocomplete'
-import { javascriptLanguage } from '@codemirror/lang-javascript'
+import { javascript, javascriptLanguage } from '@codemirror/lang-javascript'
+import { python, pythonLanguage } from '@codemirror/lang-python'
 import { HighlightStyle, syntaxHighlighting } from '@codemirror/language'
 import { EditorView } from '@codemirror/view'
 import { tags } from '@lezer/highlight'
+import type { Language } from '../../engine/project.ts'
 
 // Colours come from index.css, so the editor follows the theme by itself.
 const theme = EditorView.theme({
@@ -41,9 +43,16 @@ const highlight = HighlightStyle.define([
 
 export const appearance = [theme, syntaxHighlighting(highlight)]
 
+export const syntaxOf = (language: Language) =>
+  language === 'python' ? python() : javascript()
+
 /** Suggests the ids of connected components inside send('…'). */
-export function sendCompletions(targets: () => { id: string; name: string }[]) {
-  return javascriptLanguage.data.of({
+export function sendCompletions(
+  language: Language,
+  targets: () => { id: string; name: string }[],
+) {
+  const syntax = language === 'python' ? pythonLanguage : javascriptLanguage
+  return syntax.data.of({
     autocomplete: (context: CompletionContext) => {
       const typed = context.matchBefore(/\bsend\(\s*['"][\w-]*/)
       if (!typed) return null

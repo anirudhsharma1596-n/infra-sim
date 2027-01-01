@@ -1,6 +1,6 @@
 import { LIMIT, script, WINDOW_MS, type LimiterAnswers } from '../../engine/labs/limiter.ts'
 import { useAnswers } from '../../store/labStore.ts'
-import { LabFrame } from './LabFrame.tsx'
+import { FunctionName, LabFrame } from './LabFrame.tsx'
 import { Bars, Heading } from './parts.tsx'
 
 const groups = [
@@ -75,7 +75,7 @@ export function LimiterLab() {
         Counting in fixed windows is easy, but a user can spend one window’s allowance at its very
         end and the next one’s straight after.
       </p>
-      <p className="font-semibold">Your task: write createLimiter so that all six tests pass.</p>
+      <p className="font-semibold">Your task: write <FunctionName>createLimiter</FunctionName> so that all six tests pass.</p>
       <Picture />
     </LabFrame>
   )

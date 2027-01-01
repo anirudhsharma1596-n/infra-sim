@@ -98,7 +98,9 @@ export function RequestEditor() {
           className={button}
           title="Puts an agent that answers questions about orders on the canvas. Undo brings yours back."
           onClick={() => {
-            replace(exampleProject())
+            // The example has both, so the language stays as it was.
+            const { language } = useDesignStore.getState().project
+            replace({ ...exampleProject(), ...(language && { language }) })
             requestAnimationFrame(() => void fitView(FIT))
           }}
         >

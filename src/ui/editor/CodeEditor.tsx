@@ -1,14 +1,13 @@
-import { javascript } from '@codemirror/lang-javascript'
 import { Transaction } from '@codemirror/state'
 import { basicSetup, EditorView } from 'codemirror'
 import { useEffect, useRef } from 'react'
 import { displayName } from '../../engine/design.ts'
 import { codeFor } from '../../engine/logic/job.ts'
-import type { Project } from '../../engine/project.ts'
+import type { Language, Project } from '../../engine/project.ts'
 import { scenarioOf } from '../../scenarios/index.ts'
 import { useDesignStore } from '../../store/designStore.ts'
 import { useDockStore } from '../../store/dockStore.ts'
-import { appearance, sendCompletions } from './setup.ts'
+import { appearance, sendCompletions, syntaxOf } from './setup.ts'
 
 function codeOf(project: Project, nodeId: string): string {
   const node = project.nodes.find((other) => other.id === nodeId)
@@ -22,7 +21,8 @@ function targetsOf(nodeId: string) {
     .map((node) => ({ id: node.id, name: displayName(node) }))
 }
 
-export function CodeEditor({ nodeId }: { nodeId: string }) {
+/** One editor for one component in one language: give it a key of both. */
+export function CodeEditor({ nodeId, language }: { nodeId: string; language: Language }) {
   const container = useRef<HTMLDivElement>(null)
   const editor = useRef<EditorView | null>(null)
   const code = useDesignStore((state) => codeOf(state.project, nodeId))
@@ -34,14 +34,16 @@ export function CodeEditor({ nodeId }: { nodeId: string }) {
       parent: container.current!,
       extensions: [
         basicSetup,
-        javascript(),
-        sendCompletions(() => targetsOf(nodeId)),
+        syntaxOf(language),
+        sendCompletions(language, () => targetsOf(nodeId)),
         appearance,
         EditorView.contentAttributes.of({ 'aria-label': `Code for ${nodeId}` }),
         EditorView.updateListener.of((update) => {
           if (!update.docChanged) return
           const text = update.state.doc.toString()
           const { project, setCode } = useDesignStore.getState()
+          // The other language's text must never be saved as this one's.
+          if ((project.language ?? 'javascript') !== language) return
           if (text !== codeOf(project, nodeId)) setCode(nodeId, text)
         }),
       ],
@@ -51,7 +53,7 @@ export function CodeEditor({ nodeId }: { nodeId: string }) {
       view.destroy()
       editor.current = null
     }
-  }, [nodeId])
+  }, [nodeId, language])
 
   // Undo, redo and import change the code from outside the editor.
   useEffect(() => {

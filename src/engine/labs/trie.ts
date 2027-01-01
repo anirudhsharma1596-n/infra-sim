@@ -110,7 +110,7 @@ function judge({ nodes, results, unknown, risen }: TrieAnswers): LabTest[] {
   if (missing) shape = `There is no node for “${missing}”.`
   else if (extra) shape = `There is a node for “${extra[0]}”, which starts no word.`
   else if (misweighted) {
-    shape = `“${misweighted}” has weight ${built.get(misweighted)}. A word keeps its weight, and other nodes have null.`
+    shape = `“${misweighted}” has weight ${built.get(misweighted)}. A word keeps its weight, and other nodes have none.`
   } else if (nodes.length !== prefixes.length) shape = 'Some node appears twice.'
 
   const found = results.some(([, words]) => words.length > 0)

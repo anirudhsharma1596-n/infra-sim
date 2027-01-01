@@ -2,7 +2,7 @@ import { create } from 'zustand'
 import { buildLoadInput, buildProfileJob } from '../engine/load/job.ts'
 import type { LoadInput, LoadResult } from '../engine/load/types.ts'
 import type { Project } from '../engine/project.ts'
-import { runInSandbox, TIMEOUT_MS, type SandboxResult } from '../sandbox/host.ts'
+import { runInSandbox, timeLimitMs, type SandboxResult } from '../sandbox/host.ts'
 import { scenarioOf } from '../scenarios/index.ts'
 import { useDesignStore } from './designStore.ts'
 import { unreviewedIds, useReviewStore } from './reviewStore.ts'
@@ -48,10 +48,10 @@ function calculate(input: LoadInput): Promise<LoadResult> {
   })
 }
 
-function failureText(result: SandboxResult): string {
+function failureText(result: SandboxResult, limitMs: number): string {
   if (result.kind === 'crashed') return `The load test stopped: ${result.message}`
   if (result.kind !== 'timeout') return 'The load test stopped: the sandbox sent the wrong results.'
-  return `Stopped: ${result.component ?? 'the code'} didn't finish within ${TIMEOUT_MS / 1000} seconds, or took too long over all. Look for a loop that never ends.`
+  return `Stopped: ${result.component ?? 'the code'} didn't finish within ${limitMs / 1000} seconds, or took too long over all. Look for a loop that never ends.`
 }
 
 let timer: ReturnType<typeof setInterval> | undefined
@@ -80,8 +80,11 @@ export const useLoadStore = create<LoadState>()((set, get) => {
     if (scenario.load.requests.length === 0) {
       return failed('There are no requests to send. Add one on the Requests tab.')
     }
-    const sandbox = await runInSandbox(buildProfileJob(project, scenario))
-    if (sandbox.kind !== 'profiled') return failed(failureText(sandbox))
+    const job = buildProfileJob(project, scenario)
+    const sandbox = await runInSandbox(job)
+    if (sandbox.kind !== 'profiled') {
+      return failed(failureText(sandbox, timeLimitMs(job.language)))
+    }
     const expected = scenario.load.requests.map((request) => request.name)
     if (sandbox.profiles.map((profile) => profile.name).join() !== expected.join()) {
       return failed('The load test stopped: the sandbox lost some results.')

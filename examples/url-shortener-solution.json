@@ -23,7 +23,8 @@
         "aws": {},
         "azure": {}
       },
-      "code": "async function handle(req, send, memory) {\n  return await send('lb', req)\n}\n"
+      "code": "async function handle(req, send, memory) {\n  return await send('lb', req)\n}\n",
+      "python": "async def handle(req, send, memory):\n    return await send('lb', req)\n"
     },
     {
       "id": "lb",
@@ -47,7 +48,8 @@
         },
         "azure": {}
       },
-      "code": "// A short code worked out from the address, so the same one gets the same code.\nfunction codeFor(url) {\n  let number = 2166136261\n  for (const letter of url) number = Math.imul(number ^ letter.charCodeAt(0), 16777619)\n  return (number >>> 0).toString(36)\n}\n\nasync function handle(req, send, memory) {\n  if (req.path === '/shorten') {\n    if (!req.url) return { status: 400, body: 'Send a url' }\n    const code = codeFor(req.url)\n    const saved = await send('db', { op: 'put', key: 'link:' + code, value: req.url })\n    return saved.status === 200 ? { status: 201, body: { code } } : saved\n  }\n\n  const key = 'link:' + req.path.slice(1)\n  const cached = await send('cache', { op: 'get', key })\n  if (cached.status === 200) return { status: 302, body: cached.body }\n\n  const found = await send('db', { op: 'get', key })\n  if (found.status !== 200) return found\n  await send('cache', { op: 'set', key, value: found.body, ttlSeconds: 3600 })\n  return { status: 302, body: found.body }\n}\n"
+      "code": "// A short code worked out from the address, so the same one gets the same code.\nfunction codeFor(url) {\n  let number = 2166136261\n  for (const letter of url) number = Math.imul(number ^ letter.charCodeAt(0), 16777619)\n  return (number >>> 0).toString(36)\n}\n\nasync function handle(req, send, memory) {\n  if (req.path === '/shorten') {\n    if (!req.url) return { status: 400, body: 'Send a url' }\n    const code = codeFor(req.url)\n    const saved = await send('db', { op: 'put', key: 'link:' + code, value: req.url })\n    return saved.status === 200 ? { status: 201, body: { code } } : saved\n  }\n\n  const key = 'link:' + req.path.slice(1)\n  const cached = await send('cache', { op: 'get', key })\n  if (cached.status === 200) return { status: 302, body: cached.body }\n\n  const found = await send('db', { op: 'get', key })\n  if (found.status !== 200) return found\n  await send('cache', { op: 'set', key, value: found.body, ttlSeconds: 3600 })\n  return { status: 302, body: found.body }\n}\n",
+      "python": "# A short code worked out from the address, so the same one gets the same code.\ndef code_for(url):\n    number = 2166136261\n    for letter in url:\n        number = ((number ^ ord(letter)) * 16777619) & 0xFFFFFFFF\n\n    digits = '0123456789abcdefghijklmnopqrstuvwxyz'\n    code = ''\n    while True:\n        number, digit = divmod(number, 36)\n        code = digits[digit] + code\n        if not number:\n            return code\n\n\nasync def handle(req, send, memory):\n    if req['path'] == '/shorten':\n        if not req.get('url'):\n            return {'status': 400, 'body': 'Send a url'}\n        code = code_for(req['url'])\n        saved = await send('db', {'op': 'put', 'key': 'link:' + code, 'value': req['url']})\n        return {'status': 201, 'body': {'code': code}} if saved['status'] == 200 else saved\n\n    key = 'link:' + req['path'][1:]\n    cached = await send('cache', {'op': 'get', 'key': key})\n    if cached['status'] == 200:\n        return {'status': 302, 'body': cached['body']}\n\n    found = await send('db', {'op': 'get', 'key': key})\n    if found['status'] != 200:\n        return found\n    await send('cache', {'op': 'set', 'key': key, 'value': found['body'], 'ttlSeconds': 3600})\n    return {'status': 302, 'body': found['body']}\n"
     },
     {
       "id": "cache",

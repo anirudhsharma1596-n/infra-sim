@@ -49,6 +49,50 @@ export const solutionCode: Partial<Record<ComponentType, string>> = {
 `,
 }
 
+export const solutionPython: Partial<Record<ComponentType, string>> = {
+  'api-gateway': `async def handle(req, send, memory):
+    if not req.get('token'):
+        return {'status': 401, 'body': 'Please log in'}
+    return await send('lb', req)
+`,
+
+  cdn: `async def handle(req, send, memory):
+    saved = memory.get(req['path'])
+    if saved:
+        return {'status': 200, 'body': saved}
+
+    file = await send('storage', {'op': 'get', 'key': req['path']})
+    if file['status'] == 200:
+        memory.set(req['path'], file['body'])
+    return file
+`,
+
+  'app-server': `async def handle(req, send, memory):
+    if req['path'] == '/catalog':
+        cached = await send('cache', {'op': 'get', 'key': 'catalog'})
+        if cached['status'] == 200:
+            return cached
+
+        stored = await send('db', {'op': 'get', 'key': 'catalog'})
+        # Only keep a good answer, or an error would be served for a minute.
+        if stored['status'] == 200:
+            await send('cache', {'op': 'set', 'key': 'catalog', 'value': stored['body'], 'ttlSeconds': 60})
+        return stored
+
+    if req['path'] == '/recommend':
+        history = await send('db', {'op': 'get', 'key': 'history:' + req['token']})
+        picks = await send('ai', {'op': 'recommend', 'history': history['body']})
+        if picks['status'] == 200:
+            return picks
+
+        # The AI model is unavailable: fall back to what is popular.
+        popular = await send('db', {'op': 'get', 'key': 'popular'})
+        return {'status': 200, 'body': popular['body']}
+
+    return {'status': 404, 'body': 'Not found'}
+`,
+}
+
 /** The settings the example changes: two zones, a spare cache and private servers. */
 const solutionSettings: Partial<Record<ComponentType, Record<string, unknown>>> = {
   'app-server': { zones: '2' },
@@ -63,7 +107,7 @@ export function referenceProject(): Project {
     x,
     y,
     params: { aws: solutionSettings[type] ?? {}, azure: {} },
-    ...(solutionCode[type] && { code: solutionCode[type] }),
+    ...(solutionCode[type] && { code: solutionCode[type], python: solutionPython[type] }),
   })
   const edge = (from: string, to: string) => ({ from, to })
 

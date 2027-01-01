@@ -5,11 +5,14 @@ import type { LogicJob, NodeOptions, Scenario } from './types.ts'
 
 /** The learner's code, or the starting code if they haven't changed it. */
 export function codeFor(
-  node: Pick<ProjectNode, 'id' | 'type' | 'code'>,
+  node: Pick<ProjectNode, 'id' | 'type' | 'code' | 'python'>,
   scenario: Scenario,
-  project: Pick<Project, 'nodes' | 'edges'>,
+  project: Pick<Project, 'nodes' | 'edges' | 'language'>,
 ): string {
-  if (node.code !== undefined) return node.code
+  const python = project.language === 'python'
+  const own = python ? node.python : node.code
+  if (own !== undefined) return own
+  const { starterCode, consumerCode } = python ? scenario.python : scenario
   const behindQueue =
     node.type === 'app-server' &&
     project.edges.some(
@@ -17,7 +20,7 @@ export function codeFor(
         edge.to === node.id &&
         project.nodes.find((other) => other.id === edge.from)?.type === 'queue',
     )
-  return (behindQueue && scenario.consumerCode) || (scenario.starterCode[node.type] ?? '')
+  return (behindQueue && consumerCode) || (starterCode[node.type] ?? '')
 }
 
 function optionsOf(node: ProjectNode): NodeOptions | undefined {
@@ -46,9 +49,14 @@ export function designOf(project: Project, scenario: Scenario): LogicJob['design
   }
 }
 
+/** What a job says about the code's language. JavaScript goes without saying. */
+export const languageField = ({ language }: Pick<Project, 'language'>) =>
+  language === 'python' ? { language } : {}
+
 export function buildJob(project: Project, scenario: Scenario): LogicJob {
   return {
     kind: 'tests',
+    ...languageField(project),
     seed: project.seed,
     design: designOf(project, scenario),
     // Only plain data: the checks stay outside the sandbox.

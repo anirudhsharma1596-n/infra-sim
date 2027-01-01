@@ -59,10 +59,12 @@ export function Settings({ node }: { node: ProjectNode }) {
 
 /** A cache that starts running your code takes it from the eviction lab. */
 async function takeLabCode(id: string) {
-  const code = await labCode('cache-eviction')
+  const language = useDesignStore.getState().project.language ?? 'javascript'
+  const code = await labCode('cache-eviction', language)
   const { project, setCode } = useDesignStore.getState()
   const node = project.nodes.find((other) => other.id === id)
-  if (node && node.code === undefined) setCode(id, code)
+  const field = language === 'python' ? 'python' : 'code'
+  if (node && node[field] === undefined) setCode(id, code)
 }
 
 function Setting({ id, param, values }: { id: string; param: ParamDef; values: Values }) {

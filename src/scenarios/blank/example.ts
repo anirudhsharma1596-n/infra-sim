@@ -40,14 +40,58 @@ const tool = `async function handle(req, send) {
 }
 `
 
+const gatewayPython = `async def handle(req, send, memory):
+    return await send('agent', req)
+`
+
+const agentPython = `async def handle(req, send, memory):
+    # 1. Turn the question into a vector, and find passages about it.
+    embedded = await send('embed', {'op': 'embed', 'text': req['question']})
+    if embedded['status'] != 200:
+        return embedded
+    search = {'op': 'search', 'vector': embedded['body']['vector'], 'k': 3}
+    found = await send('vectors', search)
+    if found['status'] != 200:
+        return found
+
+    messages = [
+        {'role': 'system', 'content': found['body']['matches']},
+        {'role': 'user', 'content': req['question']},
+    ]
+
+    # 2. The model asks for a tool, we run it, and it looks again.
+    for step in range(5):
+        reply = await send('ai', {'op': 'chat', 'messages': messages, 'tools': ['tool']})
+        if reply['status'] != 200:
+            return reply
+        if reply['body'].get('answer'):
+            return {'status': 200, 'body': {'answer': reply['body']['answer']}}
+
+        result = await send(reply['body']['tool'], {'id': req['id']})
+        messages.append({'role': 'tool', 'content': result['body']})
+    return {'status': 500, 'body': 'The model never finished'}
+`
+
+const toolPython = `async def handle(req, send, memory):
+    # Looks up the order the agent is asked about.
+    return await send('db', {'op': 'get', 'key': 'order:' + req['id']})
+`
+
 export function exampleProject(): Project {
-  const node = (id: string, type: ComponentType, x: number, y: number, code?: string) => ({
+  const node = (
+    id: string,
+    type: ComponentType,
+    x: number,
+    y: number,
+    code?: string,
+    python?: string,
+  ) => ({
     id,
     type,
     x,
     y,
     params: { aws: {}, azure: {} },
-    ...(code && { code }),
+    ...(code && { code, python }),
   })
   const edge = (from: string, to: string) => ({ from, to })
 
@@ -55,12 +99,12 @@ export function exampleProject(): Project {
     ...createBlankProject(),
     nodes: [
       node('users', 'users', 0, 150),
-      node('gateway', 'api-gateway', 230, 150, gateway),
-      node('agent', 'agent', 460, 150, agent),
+      node('gateway', 'api-gateway', 230, 150, gateway, gatewayPython),
+      node('agent', 'agent', 460, 150, agent, agentPython),
       node('embed', 'embedding-model', 720, 0),
       node('vectors', 'vector-db', 720, 100),
       node('ai', 'ai-model', 720, 200),
-      node('tool', 'tool', 720, 300, tool),
+      node('tool', 'tool', 720, 300, tool, toolPython),
       node('db', 'database', 960, 300),
     ],
     edges: [

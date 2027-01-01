@@ -45,7 +45,11 @@ function ask(load: () => LabFunction, onStep: (step: number) => void): BloomAnsw
   if (typeof bits?.length !== 'number' || typeof bits.fill !== 'function') {
     throw new SimError('bits must be an array, one number for each bit.')
   }
-  const read = () => Array.from({ length: Math.min(bits.length, SIZE) }, (_, i) => bits[i])
+  // Asked for again each time: code in another language hands over a copy.
+  const read = () => {
+    const now = filter.bits
+    return Array.from({ length: Math.min(now.length, SIZE) }, (_, i) => now[i])
+  }
 
   let mostPerAdd = 0
   for (const item of added) {
@@ -58,7 +62,7 @@ function ask(load: () => LabFunction, onStep: (step: number) => void): BloomAnsw
   const after = read()
   const missed = added.filter((item) => !filter.has(item)).length
   const wrongYes = others.filter((item) => filter.has(item)).length
-  bits.fill(0)
+  filter.bits.fill(0)
   const yesAfterClear = added.filter((item) => filter.has(item)).length
 
   return {

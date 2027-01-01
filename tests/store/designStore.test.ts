@@ -106,6 +106,29 @@ describe('code', () => {
   })
 })
 
+describe('code in two languages', () => {
+  const app = () => store().project.nodes.find((node) => node.id === 'app')!
+
+  it('keeps what was written in each', () => {
+    store().add('app-server', { x: 200, y: 0 })
+    store().setCode('app', 'in javascript')
+    store().setLanguage('python')
+    store().setCode('app', 'in python')
+    store().setLanguage('javascript')
+    expect(app()).toMatchObject({ code: 'in javascript', python: 'in python' })
+  })
+
+  it('stays, as does the language, when a canvas change is undone', () => {
+    store().add('app-server', { x: 200, y: 0 })
+    store().add('cdn', { x: 200, y: 100 })
+    store().setLanguage('python')
+    store().setCode('app', 'in python')
+    store().undo()
+    expect(store().project.language).toBe('python')
+    expect(app().python).toBe('in python')
+  })
+})
+
 describe('traffic', () => {
   it('is changed without adding an undo step', () => {
     store().setTraffic({ rps: 100 })

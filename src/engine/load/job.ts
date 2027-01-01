@@ -3,8 +3,9 @@ import { assumed } from '../../catalog/facts/aws.ts'
 import { crossZoneMs, hopMs, timeoutMs } from '../../catalog/facts/latency.ts'
 import { networkOf, setupOf } from '../../catalog/setup.ts'
 import { displayName } from '../design.ts'
-import { designOf } from '../logic/job.ts'
+import { designOf, languageField } from '../logic/job.ts'
 import { hasOwnPolicy } from '../../catalog/settings.ts'
+import { pythonStarter as emptyPythonCache } from '../../labs/cache/python.ts'
 import { starter as emptyCache } from '../../labs/cache/starter.ts'
 import type { Scenario } from '../logic/types.ts'
 import type { Project } from '../project.ts'
@@ -16,7 +17,8 @@ function ownPolicies(project: Project) {
     const { model } = setupOf(project, node)
     return {
       id: node.id,
-      code: node.code ?? emptyCache,
+      code:
+        project.language === 'python' ? (node.python ?? emptyPythonCache) : (node.code ?? emptyCache),
       capacity: model?.kind === 'pool' ? model.memoryItems : 0,
     }
   })
@@ -27,6 +29,7 @@ export function buildProfileJob(project: Project, scenario: Scenario): ProfileJo
   const caches = ownPolicies(project)
   return {
     kind: 'profile',
+    ...languageField(project),
     seed: project.seed,
     design: designOf(project, scenario),
     requests: load.requests.map(({ name, entry, to, samples, varies }) => ({

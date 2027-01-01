@@ -3,18 +3,27 @@
 import { useEffect, type ReactNode } from 'react'
 import type { LabId } from '../../engine/labs/index.ts'
 import { useLabSlot, useLabStore } from '../../store/labStore.ts'
+import { useLanguageStore } from '../../store/languageStore.ts'
+import { pythonName } from '../codeNames.ts'
 import { button } from '../dock/styles.ts'
 import { PlainEditor } from '../editor/PlainEditor.tsx'
+import { LanguageSelect } from '../LanguageSelect.tsx'
 
 const saveLabels = { saved: 'Saved', saving: 'Saving…', off: 'Not saved' }
 
 interface Props {
   id: LabId
   title: string
-  /** The function to write, as it is called. */
+  /** The function to write, as it is called in JavaScript. */
   signature: string
   /** The explanation and the picture. */
   children: ReactNode
+}
+
+/** A function's name in the text, written for the language now picked. */
+export function FunctionName({ children }: { children: string }) {
+  const language = useLanguageStore((state) => state.preferred)
+  return <code>{language === 'python' ? pythonName(children) : children}</code>
 }
 
 function Results({ id }: { id: LabId }) {
@@ -62,12 +71,14 @@ function Results({ id }: { id: LabId }) {
 
 export function LabFrame({ id, title, signature, children }: Props) {
   const { code, saveState, running } = useLabSlot(id)
+  const language = useLanguageStore((state) => state.preferred)
   const { load, setCode, run } = useLabStore.getState()
-  const name = signature.slice(0, signature.indexOf('('))
+  const written = language === 'python' ? pythonName(signature) : signature
+  const name = written.slice(0, written.indexOf('('))
 
   useEffect(() => {
-    void load(id)
-  }, [load, id])
+    void load(id, language)
+  }, [load, id, language])
 
   return (
     <div className="flex min-w-0 flex-1 flex-col overflow-y-auto lg:flex-row lg:overflow-hidden">
@@ -86,24 +97,31 @@ export function LabFrame({ id, title, signature, children }: Props) {
         className="flex shrink-0 flex-col border-t border-line bg-surface lg:w-1/2 lg:shrink lg:border-t-0 lg:border-l"
       >
         <div className="flex items-center gap-3 border-b border-line px-3 py-2 text-sm">
-          <code className="min-w-0 truncate">{signature}</code>
+          <code className="min-w-0 truncate">{written}</code>
           <span role="status" className="ml-auto text-xs whitespace-nowrap text-muted">
             {saveState === 'off'
               ? 'Not saved: this browser won’t store data'
               : saveLabels[saveState]}
           </span>
+          <LanguageSelect value={language} onChange={useLanguageStore.getState().prefer} />
           <button
             type="button"
             className={`${button} border-ink font-semibold`}
             disabled={running || code === null}
-            onClick={() => void run(id)}
+            onClick={() => void run(id, language)}
           >
             ▶ Run
           </button>
         </div>
         <div className="h-72 lg:h-auto lg:min-h-0 lg:flex-1">
           {code !== null && (
-            <PlainEditor key={id} label={`Code for ${name}`} value={code} onChange={(next) => setCode(id, next)} />
+            <PlainEditor
+              key={`${id}:${language}`}
+              language={language}
+              label={`Code for ${name}`}
+              value={code}
+              onChange={(next) => setCode(id, language, next)}
+            />
           )}
         </div>
         <Results id={id} />

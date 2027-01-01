@@ -1,7 +1,7 @@
 import { create } from 'zustand'
 import type { ComponentType } from '../catalog/types.ts'
 import * as design from '../engine/design.ts'
-import type { Failure, Project, ProjectEdge, ProjectRequest } from '../engine/project.ts'
+import type { Failure, Language, Project, ProjectEdge, ProjectRequest } from '../engine/project.ts'
 import { createProject, type ScenarioId } from '../scenarios/index.ts'
 
 const HISTORY_LIMIT = 100
@@ -33,15 +33,17 @@ function keepCode(restored: Project, current: Project): Project {
     if (!now) return node
     const copy = { ...node }
     delete copy.code
+    delete copy.python
     delete copy.unreviewed
     return {
       ...copy,
       ...(now.code !== undefined && { code: now.code }),
+      ...(now.python !== undefined && { python: now.python }),
       ...(now.unreviewed && { unreviewed: true }),
     }
   })
-  const { traffic, failures, requests, records } = current
-  return { ...restored, nodes, traffic, failures, requests, records }
+  const { language, traffic, failures, requests, records } = current
+  return { ...restored, nodes, language, traffic, failures, requests, records }
 }
 
 interface DesignState {
@@ -75,6 +77,8 @@ interface DesignState {
   setParam: (id: string, key: string, value: unknown) => void
   /** Typing has its own undo in the editor, so this adds no step here. */
   setCode: (id: string, code: string) => void
+  /** Which language's code runs. Not an undo step: both are kept. */
+  setLanguage: (language: Language) => void
   /** The learner has agreed to run the imported code. */
   markReviewed: () => void
   /** The requests and starting records aren't undo steps: they are typed, like code. */
@@ -199,8 +203,15 @@ export const useDesignStore = create<DesignState>()((set, get) => {
 
     setCode: (id, code) => {
       const { project } = get()
-      const nodes = project.nodes.map((node) => (node.id === id ? { ...node, code } : node))
+      const field = project.language === 'python' ? 'python' : 'code'
+      const nodes = project.nodes.map((node) =>
+        node.id === id ? { ...node, [field]: code } : node,
+      )
       set({ project: { ...project, nodes }, future: [] })
+    },
+
+    setLanguage: (language) => {
+      set({ project: { ...get().project, language }, future: [] })
     },
 
     setTraffic: (changes) => {

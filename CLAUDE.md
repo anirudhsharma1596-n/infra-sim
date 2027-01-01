@@ -95,6 +95,27 @@ AI models are simulated with scripted answers: no API key, no cost, the same res
 - Steps 1 to 4 of the wider plan are done (2027-01-01). Nothing further is agreed.
 - Left out of step 4: Raft and other consensus, running your sharding or rate-limit code inside
   boxes, and Azure.
+- Code can be written in JavaScript or Python, everywhere code is written (2027-01-01). Java and
+  Go were asked about and left out: Java would need a paid licence or a server.
+
+## How Python works
+
+- MicroPython (MIT) runs in the same sandbox as JavaScript. The sandbox has no network, so the app
+  fetches it (about 560 KB, only for a Python run) and hands it over (`src/sandbox/pythonFiles.ts`).
+- `src/sandbox/python.ts` and `prelude.py` make the same functions `compile.ts` does, so the engine
+  can't tell them apart. A handler runs a step at a time: each `await send(...)` goes back to
+  JavaScript, so Python is never called while it is busy. `asyncio.gather` is ours; MicroPython's
+  own asyncio runs on real time and must not be used.
+- Each design has a language (`Project.language`), and each component keeps `code` and `python`
+  apart. Labs use the language picked last and save Python under `<lab>:python`.
+- Lab functions are written the Python way (`create_cache`); `src/ui/codeNames.ts` does the same for
+  names and messages shown on screen.
+- A new component, challenge or lab needs starting code and a worked answer in both languages.
+  `tests/sandbox` checks that the two behave alike.
+- MicroPython is not the usual Python: `dict` doesn't keep insertion order, recursion stops
+  somewhere past 100 calls, and `[::-1]`, `[*a]`, `{**a}`, `match`, `dataclasses` and `bisect` are
+  missing. If that gets in the way, Pyodide is the full Python, at about 14 MB.
+- Python gets 10 s before it is stopped (JavaScript 3 s): it is several times slower in the browser.
 
 ## How challenges work
 
