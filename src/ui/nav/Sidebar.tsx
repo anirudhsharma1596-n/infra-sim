@@ -1,3 +1,4 @@
+import { Fragment } from 'react'
 import { components } from '../../catalog/index.ts'
 import type { ComponentType } from '../../catalog/types.ts'
 import { useDesignStore } from '../../store/designStore.ts'
@@ -19,7 +20,7 @@ export function Sidebar({ onAdd }: { onAdd: (type: ComponentType) => void }) {
       aria-label="Menu"
       className="flex w-40 shrink-0 flex-col gap-1 overflow-y-auto border-r border-line bg-surface p-2 lg:w-48"
     >
-      {sections.map(({ title, components: parts, screens, screensTitle }) => (
+      {sections.map(({ title, components: parts, problems, screens, screensTitle }) => (
         <details
           key={title}
           open={!closed[title]}
@@ -49,16 +50,23 @@ export function Sidebar({ onAdd }: { onAdd: (type: ComponentType) => void }) {
                 </span>
               </button>
             ))}
-            {screensTitle && <p className="px-1 pt-1 text-xs text-muted">{screensTitle}</p>}
-            {screens?.map((screen) => (
-              <a
-                key={screen.route}
-                href={hrefOf(screen.route)}
-                aria-current={route === screen.route ? 'page' : undefined}
-                className={`${item} px-3 text-sm hover:bg-page aria-[current=page]:border-ink aria-[current=page]:font-semibold`}
-              >
-                {screen.label}
-              </a>
+            {[
+              { heading: problems && 'Problems', links: problems },
+              { heading: screensTitle, links: screens },
+            ].map(({ heading, links }, i) => (
+              <Fragment key={i}>
+                {heading && <p className="px-1 pt-1 text-xs text-muted">{heading}</p>}
+                {links?.map((screen) => (
+                  <a
+                    key={screen.route}
+                    href={hrefOf(screen.route)}
+                    aria-current={route === screen.route ? 'page' : undefined}
+                    className={`${item} px-3 text-sm hover:bg-page aria-[current=page]:border-ink aria-[current=page]:font-semibold`}
+                  >
+                    {screen.label}
+                  </a>
+                ))}
+              </Fragment>
             ))}
           </div>
         </details>

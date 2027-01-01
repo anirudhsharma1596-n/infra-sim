@@ -52,7 +52,9 @@ describe('the address of a screen', () => {
   })
 
   it('has a way to every lab and challenge from the sidebar', () => {
-    const listed = sections.flatMap((section) => section.screens ?? []).map((item) => item.route)
+    const listed = sections
+      .flatMap((section) => [...(section.problems ?? []), ...(section.screens ?? [])])
+      .map((item) => item.route)
 
     expect([...listed].sort()).toEqual([...scenarioIds.map(canvasRoute), ...labIds].sort())
   })

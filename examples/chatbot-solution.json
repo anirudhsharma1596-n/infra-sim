@@ -1,0 +1,92 @@
+{
+  "version": 1,
+  "scenarioId": "chatbot",
+  "provider": "aws",
+  "seed": 1,
+  "nodes": [
+    {
+      "id": "users",
+      "type": "users",
+      "x": 0,
+      "y": 0,
+      "params": {
+        "aws": {},
+        "azure": {}
+      }
+    },
+    {
+      "id": "gateway",
+      "type": "api-gateway",
+      "x": 240,
+      "y": 0,
+      "params": {
+        "aws": {},
+        "azure": {}
+      },
+      "code": "async function handle(req, send, memory) {\n  return await send('app', req)\n}\n",
+      "python": "async def handle(req, send, memory):\n    return await send('app', req)\n"
+    },
+    {
+      "id": "app",
+      "type": "app-server",
+      "x": 480,
+      "y": 0,
+      "params": {
+        "aws": {},
+        "azure": {}
+      },
+      "code": "// Chats are kept under 'chat:<token>'. A long one has its old messages folded\n// into a short summary, so each turn doesn't pay for everything ever said.\nasync function handle(req, send, memory) {\n  const key = 'chat:' + req.token\n  const saved = await send('db', { op: 'get', key })\n  // Saving over a chat that couldn't be read would lose it.\n  if (saved.status !== 200 && saved.status !== 404) return saved\n  let messages = saved.status === 200 ? saved.body : []\n  messages.push({ role: 'user', content: req.message })\n\n  if (messages.length > 12) {\n    const old = messages.slice(0, -6)\n    const made = await send('ai', {\n      op: 'chat',\n      messages: [...old, { role: 'user', content: 'Summarise this chat.' }],\n    })\n    if (made.status !== 200) return made\n    messages = [{ role: 'system', content: made.body.answer }, ...messages.slice(-6)]\n  }\n\n  const reply = await send('ai', { op: 'chat', messages })\n  if (reply.status !== 200) return reply\n\n  messages.push({ role: 'assistant', content: reply.body.answer })\n  await send('db', { op: 'put', key, value: messages })\n  return reply\n}\n",
+      "python": "# Chats are kept under 'chat:<token>'. A long one has its old messages folded\n# into a short summary, so each turn doesn't pay for everything ever said.\nasync def handle(req, send, memory):\n    key = 'chat:' + req['token']\n    saved = await send('db', {'op': 'get', 'key': key})\n    # Saving over a chat that couldn't be read would lose it.\n    if saved['status'] not in (200, 404):\n        return saved\n    messages = saved['body'] if saved['status'] == 200 else []\n    messages.append({'role': 'user', 'content': req['message']})\n\n    if len(messages) > 12:\n        old = messages[:-6]\n        old.append({'role': 'user', 'content': 'Summarise this chat.'})\n        made = await send('ai', {'op': 'chat', 'messages': old})\n        if made['status'] != 200:\n            return made\n        summary = {'role': 'system', 'content': made['body']['answer']}\n        messages = [summary] + messages[-6:]\n\n    reply = await send('ai', {'op': 'chat', 'messages': messages})\n    if reply['status'] != 200:\n        return reply\n\n    messages.append({'role': 'assistant', 'content': reply['body']['answer']})\n    await send('db', {'op': 'put', 'key': key, 'value': messages})\n    return reply\n"
+    },
+    {
+      "id": "ai",
+      "type": "ai-model",
+      "x": 720,
+      "y": -90,
+      "params": {
+        "aws": {},
+        "azure": {}
+      }
+    },
+    {
+      "id": "db",
+      "type": "database",
+      "x": 720,
+      "y": 90,
+      "params": {
+        "aws": {},
+        "azure": {}
+      }
+    }
+  ],
+  "edges": [
+    {
+      "from": "users",
+      "to": "gateway"
+    },
+    {
+      "from": "gateway",
+      "to": "app"
+    },
+    {
+      "from": "app",
+      "to": "ai"
+    },
+    {
+      "from": "app",
+      "to": "db"
+    }
+  ],
+  "traffic": {
+    "rps": 50,
+    "mix": {
+      "chat": 1
+    },
+    "durationS": 60,
+    "pattern": "steady",
+    "averageRps": 5
+  },
+  "failures": [],
+  "requests": [],
+  "records": ""
+}

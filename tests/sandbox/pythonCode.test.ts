@@ -26,6 +26,8 @@ import { lineOf, loadHandler, loadLab } from '../../src/sandbox/compile.ts'
 import { createPython, type PythonRuntime } from '../../src/sandbox/python.ts'
 import { exampleProject } from '../../src/scenarios/blank/example.ts'
 import { blankScenario } from '../../src/scenarios/blank/index.ts'
+import { chatbot } from '../../src/scenarios/chatbot/index.ts'
+import { referenceProject as chatbotProject } from '../../src/scenarios/chatbot/solution.ts'
 import { shop } from '../../src/scenarios/ecommerce/index.ts'
 import { referenceProject as shopProject } from '../../src/scenarios/ecommerce/solution.ts'
 import { shortener } from '../../src/scenarios/shortener/index.ts'
@@ -71,6 +73,7 @@ const challenges: [string, Scenario, () => Project][] = [
   ['streaming', streaming, referenceProject],
   ['shortener', shortener, shortenerProject],
   ['shop', shop, shopProject],
+  ['chatbot', chatbot, chatbotProject],
   ['blank', blankScenario(example), exampleProject],
 ]
 
@@ -91,7 +94,7 @@ describe.each(challenges)('%s in Python', (_, scenario, make) => {
   })
 })
 
-describe.each(challenges.slice(0, 3))('a load profile of %s in Python', (_, scenario, make) => {
+describe.each(challenges.slice(0, 4))('a load profile of %s in Python', (_, scenario, make) => {
   it('finds the same paths as in JavaScript', async () => {
     const profile = (project: Project) =>
       runProfile(buildProfileJob(project, scenario), hostFor(project))

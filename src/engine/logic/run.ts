@@ -5,7 +5,7 @@ import { hopMs, serviceMs } from '../../catalog/facts/latency.ts'
 import { components } from '../../catalog/index.ts'
 import { isDatabase, sideOf, type ComponentType } from '../../catalog/types.ts'
 import { route } from '../network.ts'
-import { createBuiltIn, type BuiltIn } from './builtins.ts'
+import { createBuiltIn, tokensOf, type BuiltIn } from './builtins.ts'
 import { describeError, plain, SimError } from './errors.ts'
 import type {
   Call,
@@ -39,13 +39,18 @@ const oneOf = (items: string[]) =>
   items.length > 1 ? `${items.slice(0, -1).join(', ')} or ${items.at(-1)}` : items.join()
 
 /** What lasts from one request to the next. */
-function createWorld(job: World, control?: Control) {
+function createWorld(job: World, lens: { control?: Control } = {}) {
   const handles = new Map<string, Handle>()
   const stores = new Map<string, BuiltIn>()
   const memories = new Map<string, Map<string, unknown>>()
 
   return {
     handles,
+    /** Starts a component afresh: its code is read again and its memory is empty. */
+    forget(id: string) {
+      handles.delete(id)
+      memories.delete(id)
+    },
     storeFor(node: Node) {
       let store = stores.get(node.id)
       if (!store) stores.set(node.id, (store = createBuiltIn(node.type, job.data, node.options)))
@@ -57,6 +62,7 @@ function createWorld(job: World, control?: Control) {
       const items = kept
       return {
         get: (key) => {
+          const { control } = lens
           if (control) {
             const found = control.lookup(node.id, String(key), true)
             record.memory.push({ key: String(key), hit: !!found })
@@ -68,7 +74,7 @@ function createWorld(job: World, control?: Control) {
         },
         set: (key, value) => {
           items.set(String(key), value)
-          control?.wrote(node.id, String(key), true, value, null)
+          lens.control?.wrote(node.id, String(key), true, value, null)
         },
         delete: (key) => void items.delete(String(key)),
       }
@@ -76,6 +82,7 @@ function createWorld(job: World, control?: Control) {
     /** What a built-in component answers. A profile decides what a Cache holds. */
     answer(node: Node, message: unknown, now: number): SimResponse {
       const { op, key, value, ttlSeconds } = (message ?? {}) as Record<string, unknown>
+      const { control } = lens
       const cached = control && node.type === 'cache' && typeof key === 'string'
       if (cached && op === 'get') {
         const found = control.lookup(node.id, key, false)
@@ -134,6 +141,9 @@ async function runRequest(
   let error: CodeError | null = null
   let calls = 0
   let running = users.id
+  for (const node of job.design.nodes) {
+    if (item.restarted?.includes(node.type)) world.forget(node.id)
+  }
   /** Messages put on queues, handed over once Users has an answer. */
   const messages: { queue: Node; message: unknown; record: Call }[] = []
 
@@ -192,7 +202,8 @@ async function runRequest(
       throw new SimError(`There were more than ${MAX_CALLS} calls for one request. Is it a loop?`)
     }
     const copy = plain(message, 'A message')
-    const { op, key } = (copy ?? {}) as { op?: unknown; key?: unknown }
+    const { op, key, messages: said } = (copy ?? {}) as Record<string, unknown>
+    const chat = target.type === 'ai-model' && op === 'chat' && Array.isArray(said)
     const record: Call = {
       component: target.id,
       type: target.type,
@@ -203,6 +214,7 @@ async function runRequest(
       endMs: 0,
       calls: [],
       memory: [],
+      ...(chat && { tokens: tokensOf(said) }),
     }
     parent.calls.push(record)
     const side = sideOf(target.type, typeof op === 'string' ? op : undefined)
@@ -316,15 +328,24 @@ async function runRequest(
   return finish(response, timeMs)
 }
 
-/** One request against a fresh set of components, for a load profile. */
-export function runOne(
+/**
+ * One request against a fresh set of components, for a load profile. With more
+ * than one turn, the earlier ones are sent first, with everything working, and
+ * the last is the one recorded.
+ */
+export async function runOne(
   job: World,
   host: LogicHost,
   item: LogicRequest,
   index: number,
   control: Control,
+  turns = 1,
 ): Promise<RequestRun> {
-  return runRequest(job, host, createWorld(job, control), item, index, control)
+  const lens: { control?: Control } = {}
+  const world = createWorld(job, lens)
+  for (let turn = 1; turn < turns; turn++) await runRequest(job, host, world, item, index)
+  lens.control = control
+  return runRequest(job, host, world, item, index, control)
 }
 
 export async function runLogic(job: LogicJob, host: LogicHost): Promise<RequestRun[]> {

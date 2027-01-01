@@ -28,6 +28,8 @@ export interface Visit {
   blocked?: boolean
   /** A queue: what is below it happens after the user has their answer. */
   later?: boolean
+  /** About how many tokens a chat sent to a model. */
+  tokens?: number
   /** A consumer that didn't manage a message, which therefore stays queued. */
   failed?: boolean
 }
@@ -74,6 +76,8 @@ export interface LoadRequest {
   /** Two examples that differ only in which video or user they are for. */
   samples: [LogicRequest['request'], LogicRequest['request']]
   varies: Items
+  /** Which turn of a conversation is measured. The first when left out. */
+  turns?: number
 }
 
 /** What the scenario says about its traffic. */
@@ -82,6 +86,8 @@ export interface ScenarioLoad {
   /** How many videos and users there are. Made up, so shown to the learner. */
   audience: Record<Exclude<Items, 'items'>, number> & { items?: number; skew: number }
   maxErrorRate: number
+  /** Cost tokens by what the code sends a model, not by the model's setting. */
+  countsTokens?: boolean
   /** How long a user waits before giving up, if not the usual time. */
   giveUpMs?: number
   /** Extra items the profile's second samples need. */
@@ -276,6 +282,7 @@ export interface LoadInput {
   timeoutMs: number
   failures?: Failure[]
   changes?: LiveChange[]
+  countsTokens?: boolean
   /** Stop after this many seconds. Traffic patterns still go by `durationS`. */
   untilS?: number
   /** The virtual network's NAT gateways. */
@@ -371,6 +378,8 @@ export interface LoadResult {
     types: Record<string, TypeSummary>
     nodes: Record<string, NodeSummary>
   }
+  /** Where tokens are counted: about how many each request sends a model. */
+  tokens?: { component: string; perRequest: number }[]
   /** Share of lookups that hit, at the busiest second. */
   hitRatios: {
     holder: string

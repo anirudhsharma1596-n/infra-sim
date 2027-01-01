@@ -14,6 +14,8 @@ export interface Section {
   screens?: { route: Route; label: string }[]
   /** A small heading over the screens, where a menu has boxes too. */
   screensTitle?: string
+  /** Canvases with something wrong to put right, above the other screens. */
+  problems?: { route: Route; label: string }[]
 }
 
 export const sections: Section[] = [
@@ -41,6 +43,7 @@ export const sections: Section[] = [
     title: 'AI Infra',
     group: 'ai',
     components: ['agent', 'ai-model', 'embedding-model', 'vector-db', 'tool'],
+    problems: [{ route: 'chatbot', label: 'Chatbot forgets' }],
     screensTitle: 'Training lessons',
     screens: [
       { route: 'sft', label: 'SFT' },

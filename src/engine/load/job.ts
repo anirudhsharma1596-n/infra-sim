@@ -32,12 +32,13 @@ export function buildProfileJob(project: Project, scenario: Scenario): ProfileJo
     ...languageField(project),
     seed: project.seed,
     design: designOf(project, scenario),
-    requests: load.requests.map(({ name, entry, to, samples, varies }) => ({
+    requests: load.requests.map(({ name, entry, to, samples, varies, turns }) => ({
       name,
       entry,
       ...(to && { to }),
       samples,
       varies,
+      ...(turns && { turns }),
     })),
     data: {
       ...data,
@@ -78,6 +79,7 @@ export function buildLoadInput(
     })),
     audience: load.audience,
     maxErrorRate: load.maxErrorRate,
+    ...(load.countsTokens && { countsTokens: true }),
     ...(policies && { policies }),
     hopMs: hopMs.value,
     timeoutMs: load.giveUpMs ?? timeoutMs.value,

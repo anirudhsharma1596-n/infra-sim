@@ -1,6 +1,8 @@
+import { assumed } from '../../catalog/facts/aws.ts'
 import { settings, valuesOf, type ParamDef, type Values } from '../../catalog/settings.ts'
 import { setupOf } from '../../catalog/setup.ts'
 import type { ProjectNode } from '../../engine/project.ts'
+import { scenarioOf } from '../../scenarios/index.ts'
 import { useDesignStore } from '../../store/designStore.ts'
 import { labCode } from '../../store/labStore.ts'
 import { NumberField } from '../NumberField.tsx'
@@ -23,14 +25,23 @@ export function Settings({ node }: { node: ProjectNode }) {
 
   const values = valuesOf(node.type, node.params.aws)
   const { numbers, warnings } = setupOf(project, node)
+  // Where tokens are counted from the code, the setting for them does nothing.
+  const counted = node.type === 'ai-model' && scenarioOf(project).load.countsTokens
+  const shown = settings[node.type].filter((param) => !(counted && param.key === 'tokensIn'))
 
   return (
     <>
       <section className="flex flex-col gap-2" aria-label="Settings">
         <h3 className={heading}>Settings</h3>
-        {settings[node.type].map((param) => (
+        {shown.map((param) => (
           <Setting key={param.key} id={node.id} param={param} values={values} />
         ))}
+        {counted && (
+          <p className="text-xs text-muted">
+            The tokens sent come from what your code sends, at about{' '}
+            {assumed.charsPerToken.value} characters a token (estimate).
+          </p>
+        )}
         {warnings?.map((warning) => (
           <p key={warning} className="text-xs text-warn">
             ▲ {warning}

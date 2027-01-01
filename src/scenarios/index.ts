@@ -2,17 +2,18 @@
 import type { Scenario } from '../engine/logic/types.ts'
 import type { Project } from '../engine/project.ts'
 import { blankScenario, createBlankProject } from './blank/index.ts'
+import { chatbot } from './chatbot/index.ts'
 import { shop } from './ecommerce/index.ts'
 import { shortener } from './shortener/index.ts'
 import { streaming } from './streaming/index.ts'
 
-export const scenarioIds = ['streaming', 'shortener', 'shop', 'blank'] as const
+export const scenarioIds = ['streaming', 'shortener', 'shop', 'chatbot', 'blank'] as const
 export type ScenarioId = (typeof scenarioIds)[number]
 
 export const isScenarioId = (id: string): id is ScenarioId =>
   (scenarioIds as readonly string[]).includes(id)
 
-const fixed = { streaming, shortener, shop }
+const fixed = { streaming, shortener, shop, chatbot }
 
 /** The blank canvas's challenge depends on what its project says. */
 export const scenarioOf = (project: Project): Scenario =>

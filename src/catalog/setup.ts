@@ -83,11 +83,12 @@ const took = (fact: Fact) => numbered('Time to do its own work', fact, (ms) => `
 const request = (
   what: string,
   usdPerUnit: Fact,
-  { per = 1_000_000, units = 1, side = 'read' as 'read' | 'write' } = {},
+  { per = 1_000_000, units = 1, side = 'read' as 'read' | 'write', tokens = false } = {},
 ): Charge => ({
   kind: 'request',
   what,
   side,
+  ...(tokens && { tokens }),
   tiers: [{ upTo: null, usd: usdPerUnit.value }],
   per,
   units,
@@ -720,7 +721,10 @@ const builders: Record<ProjectNode['type'], Builder> = {
         writeRps: 0,
       },
       charges: [
-        request('Tokens sent', model.inputUsdPerMillion, { units: values.tokensIn as number }),
+        request('Tokens sent', model.inputUsdPerMillion, {
+          units: values.tokensIn as number,
+          tokens: true,
+        }),
         request('Tokens returned', model.outputUsdPerMillion, {
           units: values.tokensOut as number,
         }),

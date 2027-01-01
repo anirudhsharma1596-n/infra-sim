@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { referenceProject as shop } from '../../src/scenarios/ecommerce/solution.ts'
+import { referenceProject as chatbot } from '../../src/scenarios/chatbot/solution.ts'
 import { referenceProject as shortener } from '../../src/scenarios/shortener/solution.ts'
 import { referenceProject } from '../../src/scenarios/streaming/solution.ts'
 import { readProjectFile } from '../../src/store/files.ts'
@@ -35,6 +36,7 @@ describe('readProjectFile', () => {
     ['streaming', referenceProject],
     ['url-shortener', shortener],
     ['shop', shop],
+    ['chatbot', chatbot],
   ])('has an example %s solution that matches the reference code and opens', async (name, make) => {
     const example = JSON.parse(readFileSync(`examples/${name}-solution.json`, 'utf8'))
 

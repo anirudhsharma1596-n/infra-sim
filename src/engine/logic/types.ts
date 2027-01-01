@@ -32,6 +32,8 @@ export interface Call {
   endMs: number
   calls: Call[]
   memory: { key: string; hit: boolean }[]
+  /** About how many tokens a chat sent to a model. */
+  tokens?: number
   /** Turned away by a full component. Only in load profiles. */
   rejected?: boolean
   /** The virtual network, when the call went out through its NAT gateway. */
@@ -69,6 +71,8 @@ export interface LogicRequest {
   to?: string
   /** Component types that are unavailable during this request. */
   down?: ComponentType[]
+  /** Component types restarted just before it: what they held in memory is gone. */
+  restarted?: ComponentType[]
 }
 
 export interface RequestRun {

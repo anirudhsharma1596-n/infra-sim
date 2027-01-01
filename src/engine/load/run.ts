@@ -2,7 +2,7 @@
 // reaches each component, what queues or is turned away, and samples 1,000
 // journeys for latency. All randomness comes from the seed.
 import { availability } from '../cost/availability.ts'
-import { monthlyCost, type CostReport, type Usage } from '../cost/cost.ts'
+import { monthlyCost, type Usage } from '../cost/cost.ts'
 import { hash } from '../hash.ts'
 import type { Project } from '../project.ts'
 import { createRng } from '../rng.ts'
@@ -832,7 +832,7 @@ export function runLoad(input: LoadInput): LoadResult {
   }
 
   /** What a month at the average rate costs, with every part working. */
-  function billFor(billing: NonNullable<LoadInput['billing']>): CostReport {
+  function billFor(billing: NonNullable<LoadInput['billing']>) {
     const rate = billing.averageRps
     const usage = new Map<string, Usage>()
     const of = (id: string) => {
@@ -846,6 +846,8 @@ export function runLoad(input: LoadInput): LoadResult {
 
     const none = new Map<string, number>()
     const hitRatio = steadyHits(rate)
+    /** The models a chat was sent to. */
+    const chatted = new Set<string>()
     for (const { profile, share } of types) {
       const kb = input.requests.find((item) => item.name === profile.name)?.responseKb ?? 0
       variantShares(profile.variants, none, hitRatio).forEach((part, i) => {
@@ -860,6 +862,11 @@ export function runLoad(input: LoadInput): LoadResult {
           const item = of(visit.component)
           if (visit.side === 'write') item.writesPerS += perSecond
           else item.readsPerS += perSecond
+          if (input.countsTokens && visit.tokens !== undefined) {
+            chatted.add(visit.component)
+            item.tokensPerS = (item.tokensPerS ?? 0) + perSecond * visit.tokens
+            item.countedPerS = (item.countedPerS ?? 0) + perSecond
+          }
           if (models[visit.component]?.kind === 'function' && !visit.rejected) {
             item.running = (item.running ?? 0) + (perSecond * nominalMs(visit)) / 1000
           }
@@ -875,12 +882,17 @@ export function runLoad(input: LoadInput): LoadResult {
       })
     }
 
-    return monthlyCost(
+    const cost = monthlyCost(
       input.nodes.flatMap(({ id, name }) => {
         const charges = billing.charges[id]
         return charges?.length ? [{ component: id, name, charges, usage: of(id) }] : []
       }),
     )
+    const tokens = [...chatted].map((component) => ({
+      component,
+      perRequest: of(component).tokensPerS! / rate,
+    }))
+    return { cost, tokens }
   }
 
   /** Hit ratios once every store has had time to fill. */
@@ -913,6 +925,7 @@ export function runLoad(input: LoadInput): LoadResult {
   }
 
   const offered = sum(types.map((type) => type.offered))
+  const bill = input.billing ? billFor(input.billing) : null
 
   const queueSummaries = [...history].map(([component, seen]) => ({
     component,
@@ -940,7 +953,8 @@ export function runLoad(input: LoadInput): LoadResult {
       nodes: summariseNodes(Object.keys(models), ticks),
     },
     events: conditions.events.sort((a, b) => a.second - b.second),
-    cost: input.billing ? billFor(input.billing) : null,
+    cost: bill?.cost ?? null,
+    ...(bill && bill.tokens.length > 0 && { tokens: bill.tokens }),
     availability: input.promises
       ? Object.fromEntries(
           profiles.map((profile) => [
