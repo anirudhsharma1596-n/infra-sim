@@ -1,14 +1,17 @@
+import { useDesignStore } from '../../store/designStore.ts'
 import { useDockStore } from '../../store/dockStore.ts'
 import { useRunStore } from '../../store/runStore.ts'
 import { CodePanel } from './CodePanel.tsx'
 import { LoadPanel } from './LoadPanel.tsx'
 import { TestPanel } from './TestPanel.tsx'
 
-const tabs = [
-  { id: 'code', label: 'Code' },
-  { id: 'tests', label: 'Tests' },
-  { id: 'load', label: 'Load' },
-] as const
+/** On the blank canvas the tests are the requests the learner writes. */
+const tabsFor = (blank: boolean) =>
+  [
+    { id: 'code', label: 'Code' },
+    { id: 'tests', label: blank ? 'Requests' : 'Tests' },
+    { id: 'load', label: 'Load' },
+  ] as const
 
 const button = 'cursor-pointer rounded-md border px-2.5 py-1 text-sm hover:bg-page'
 
@@ -16,6 +19,7 @@ export function Dock() {
   const tab = useDockStore((state) => state.tab)
   const open = useDockStore((state) => state.open)
   const running = useRunStore((state) => state.running)
+  const blank = useDesignStore((state) => state.project.scenarioId === 'blank')
   const { show, toggle, openTests } = useDockStore.getState()
 
   return (
@@ -27,7 +31,7 @@ export function Dock() {
       }`}
     >
       <div className="flex items-center gap-1.5 border-b border-line px-2 py-1">
-        {tabs.map(({ id, label }) => (
+        {tabsFor(blank).map(({ id, label }) => (
           <button
             key={id}
             type="button"
@@ -43,14 +47,14 @@ export function Dock() {
         ))}
         <button
           type="button"
-          className={`${button} ml-auto border-ink font-semibold disabled:opacity-40`}
+          className={`${button} ml-auto border-ink font-semibold whitespace-nowrap disabled:opacity-40`}
           disabled={running}
           onClick={() => {
             openTests()
             void useRunStore.getState().run()
           }}
         >
-          {running ? 'Running…' : '▶ Run tests'}
+          {running ? 'Running…' : blank ? '▶ Run requests' : '▶ Run tests'}
         </button>
         <button type="button" className={`${button} border-line`} aria-expanded={open} onClick={toggle}>
           {open ? 'Hide' : 'Show'}

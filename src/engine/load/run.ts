@@ -3,9 +3,11 @@
 // journeys for latency. All randomness comes from the seed.
 import { availability } from '../cost/availability.ts'
 import { monthlyCost, type CostReport, type Usage } from '../cost/cost.ts'
+import { hash } from '../hash.ts'
 import type { Project } from '../project.ts'
 import { createRng } from '../rng.ts'
-import { findBottleneck, type Peak, type Slow } from './bottleneck.ts'
+import { findBottleneck, type Peak, type Refusal, type Slow } from './bottleneck.ts'
+import { partsOf } from './cluster.ts'
 import { createConditions, type Lane, type State } from './conditions.ts'
 import { hitRatios, type KeyTraffic } from './hitRatio.ts'
 import { Histogram } from './histogram.ts'
@@ -50,20 +52,28 @@ export function rateAt(
   return rps
 }
 
-const keyOf = (component: string, side: Side) => `${component}|${side}`
+/** `part` is set for a key that always goes to the same part of a split database. */
+const keyOf = (component: string, side: Side, part?: number) =>
+  part === undefined ? `${component}|${side}` : `${component}|${side}|${part}`
+
+type PartOf = (component: string, key: string | undefined) => number | undefined
 
 const sidesOf = (model: NodeModel): Side[] =>
-  model.kind === 'limit' ? ['read', 'write'] : ['read']
+  model.kind === 'limit' || model.kind === 'cluster' ? ['read', 'write'] : ['read']
+
+const sum = (values: number[]) => values.reduce((a, b) => a + b, 0)
 
 const laneCapacity = (lane: Lane) => lane.servers / (lane.serviceMs / 1000)
 
-function countVisits(root: Visit): Map<string, number> {
+function countVisits(root: Visit, partOf: PartOf): Map<string, number> {
   const counts = new Map<string, number>()
   const count = (key: string) => counts.set(key, (counts.get(key) ?? 0) + 1)
   const walk = (visit: Visit) => {
     if (visit.via) count(keyOf(visit.via, 'read'))
     // A call the NAT gateway dropped never reaches the other side.
-    if (!visit.blocked) count(keyOf(visit.component, visit.side))
+    if (!visit.blocked) {
+      count(keyOf(visit.component, visit.side, partOf(visit.component, visit.key)))
+    }
     visit.stages.forEach((stage) => stage.forEach(walk))
   }
   // Users itself is the source, not a visit.
@@ -76,12 +86,14 @@ function shares(
   variants: Variant[],
   rejects: Map<string, number>,
   hits: Map<string, number>,
+  partOf: PartOf,
 ): number[] {
   const result = variants.map((variant) => {
     let share = 1
     for (const decision of variant.decisions) {
       if (decision.kind === 'call') {
-        const rejected = rejects.get(keyOf(decision.component, decision.side)) ?? 0
+        const part = partOf(decision.component, decision.key)
+        const rejected = rejects.get(keyOf(decision.component, decision.side, part)) ?? 0
         share *= decision.ok ? 1 - rejected : rejected
       } else {
         const hit = hits.get(decision.group) ?? 0
@@ -100,11 +112,23 @@ export function runLoad(input: LoadInput): LoadResult {
   const rng = createRng(input.seed)
   const name = (id: string) => input.nodes.find((node) => node.id === id)?.name ?? id
 
+  const partOf: PartOf = (component, key) => {
+    const model = models[component]
+    if (key === undefined || model?.kind !== 'cluster') return undefined
+    const parts = partsOf(model.topology)
+    return parts > 1 ? hash(key) % parts : undefined
+  }
+  const variantShares = (
+    variants: Variant[],
+    rejects: Map<string, number>,
+    hits: Map<string, number>,
+  ) => shares(variants, rejects, hits, partOf)
+
   const mixTotal = profiles.reduce((sum, item) => sum + (traffic.mix[item.name] ?? 0), 0)
   const types = profiles.map((profile) => ({
     profile,
     share: mixTotal ? (traffic.mix[profile.name] ?? 0) / mixTotal : 0,
-    visits: profile.variants.map((variant) => countVisits(variant.root)),
+    visits: profile.variants.map((variant) => countVisits(variant.root, partOf)),
     histogram: new Histogram(),
     offered: 0,
     errors: 0,
@@ -117,6 +141,56 @@ export function runLoad(input: LoadInput): LoadResult {
 
   const conditions = createConditions(input)
 
+  /** How long one run of each function took on average, the second before. */
+  const runMs = new Map<string, number>()
+
+  /** The time a component takes on one request, when nothing queues. */
+  function ownMs(visit: Visit): number {
+    const model = models[visit.component]
+    if (!model) return 0
+    if (model.kind === 'cluster') return visit.side === 'write' ? model.writeMs : model.readMs
+    return model.serviceMs
+  }
+
+  /** The time a visit takes with no queues: itself, then each stage's slowest call. */
+  function nominalMs(visit: Visit): number {
+    if (visit.rejected) return 0
+    const ms = visit.stages.reduce(
+      (total, stage) =>
+        total +
+        Math.max(
+          ...stage.map(
+            (child) => 2 * (hopMs + crossing(visit.component, child.component)) + nominalMs(child),
+          ),
+        ),
+      ownMs(visit),
+    )
+    const model = models[visit.component]
+    // A function is stopped at its time limit, and then holds nothing.
+    return model?.kind === 'function' ? Math.min(ms, model.timeoutMs) : ms
+  }
+
+  // Before any journeys are sampled, work out how long each function's run is.
+  {
+    const seen = new Map<string, { total: number; weight: number }>()
+    for (const { profile, share } of types) {
+      const walk = (visit: Visit) => {
+        if (models[visit.component]?.kind === 'function' && !visit.rejected) {
+          const sofar = seen.get(visit.component) ?? { total: 0, weight: 0 }
+          sofar.total += share * nominalMs(visit)
+          sofar.weight += share
+          seen.set(visit.component, sofar)
+        }
+        visit.stages.forEach((stage) => stage.forEach(walk))
+      }
+      // The first path is the one where everything works.
+      if (profile.variants[0]) walk(profile.variants[0].root)
+    }
+    for (const [id, { total, weight }] of seen) {
+      if (weight > 0) runMs.set(id, total / weight)
+    }
+  }
+
   /** Hit ratios for the lookups that reach each cache at these rates. */
   function hitsFor(
     rate: number,
@@ -126,7 +200,7 @@ export function runLoad(input: LoadInput): LoadResult {
   ) {
     const lookups = new Map<string, number>()
     for (const { profile, share } of types) {
-      shares(profile.variants, rejects, hits).forEach((part, i) => {
+      variantShares(profile.variants, rejects, hits).forEach((part, i) => {
         for (const decision of profile.variants[i]!.decisions) {
           if (decision.kind !== 'lookup') continue
           lookups.set(decision.group, (lookups.get(decision.group) ?? 0) + rate * share * part)
@@ -146,7 +220,7 @@ export function runLoad(input: LoadInput): LoadResult {
       store.traffic.push({
         id: group.id,
         lookupsPerSecond: (lookups.get(group.id) ?? 0) / instances,
-        keys: group.items ? audience[group.items] : 1,
+        keys: (group.items && audience[group.items]) || 1,
         skew: audience.skew,
         ttlSeconds: longest(group, model),
         warmSeconds: second === undefined ? undefined : conditions.emptiedFor(group.holder, second),
@@ -175,6 +249,8 @@ export function runLoad(input: LoadInput): LoadResult {
   let rejects = new Map<string, number>()
   let hits = new Map<string, number>()
   const peaks = new Map<string, Peak>()
+  /** The worst shortage of connections seen. */
+  let refusal: Refusal | undefined
   const total = new Histogram()
   const ticks: Tick[] = []
   let busiest = { rate: -1, hits }
@@ -190,7 +266,7 @@ export function runLoad(input: LoadInput): LoadResult {
   function visitsAt(rate: number, rejects: Map<string, number>, hits: Map<string, number>) {
     const arrivals = new Map<string, number>()
     for (const { profile, share, visits } of types) {
-      shares(profile.variants, rejects, hits).forEach((part, i) => {
+      variantShares(profile.variants, rejects, hits).forEach((part, i) => {
         for (const [key, times] of visits[i]!) {
           arrivals.set(key, (arrivals.get(key) ?? 0) + rate * share * part * times)
         }
@@ -199,50 +275,95 @@ export function runLoad(input: LoadInput): LoadResult {
     return arrivals
   }
 
+  /** One second of one queue. */
+  function serve(key: string, lane: Lane, arrivals: number) {
+    const name = `${key}|${lane.key}`
+    const capacity = laneCapacity(lane)
+    // What was waiting at a server that is gone went with it.
+    const before = lane.servers ? (backlog.get(name) ?? 0) : 0
+    const step = stepQueue(before, arrivals, capacity, lane.queueMax)
+    const share = arrivals > 0 ? Math.min(1, step.rejected / arrivals) : 0
+    return { lane, name, arrivals, capacity, ...step, share }
+  }
+
   /** What one component turns away this second, and what is left waiting. */
-  function queueFor(id: string, model: NodeModel, side: Side, asked: number) {
+  function queueFor(id: string, model: NodeModel, side: Side, arrivals: Map<string, number>) {
     const state = states.get(id)!
     const key = keyOf(id, side)
+    const spread = arrivals.get(key) ?? 0
 
-    if (model.kind === 'limit') {
-      const capacity = side === 'write' ? model.writeRps : model.readRps
-      const rejected = state.lost ? asked : stepQueue(0, asked, capacity, 0).rejected
-      const share = asked > 0 ? Math.min(1, rejected / asked) : state.lost
-      return { rejected, share, capacity, reaching: state.lost ? 0 : asked, lanes: [] }
+    if (model.kind === 'limit' || model.kind === 'function') {
+      // So many can run at once, and each holds its place until it has finished.
+      const capacity =
+        model.kind === 'function'
+          ? model.concurrency / ((runMs.get(id) ?? state.serviceMs) / 1000)
+          : side === 'write'
+            ? model.writeRps
+            : model.readRps
+      const rejected = state.lost ? spread : stepQueue(0, spread, capacity, 0).rejected
+      const share = spread > 0 ? Math.min(1, rejected / spread) : state.lost
+      const reaching = state.lost ? 0 : spread
+      return { asked: spread, rejected, share, parts: [], capacity, reaching, lanes: [] }
+    }
+
+    if (model.kind === 'cluster') {
+      const { lanes, lost } = state.sides![side]
+      const pooled = lanes.length === 1
+      // Keys that differ are spread evenly. A shared key always goes to its own part.
+      const asked = lost.map(
+        (_, part) => spread / lost.length + (arrivals.get(keyOf(id, side, part)) ?? 0),
+      )
+      const reachable = asked.map((value, part) => value * (1 - lost[part]!))
+      const queued = lanes.map((lane, i) =>
+        serve(key, lane, pooled ? sum(reachable) : reachable[i]!),
+      )
+      const parts = lost.map(
+        (gone, part) => gone + (1 - gone) * queued[pooled ? 0 : part]!.share,
+      )
+      return {
+        asked: sum(asked),
+        rejected: sum(asked.map((value, part) => value * parts[part]!)),
+        /** For a key that differs from request to request. */
+        share: sum(parts) / parts.length,
+        parts,
+        capacity: sum(queued.map((item) => item.capacity)),
+        reaching: sum(reachable),
+        lanes: queued,
+      }
     }
 
     // A provider's rate limit turns requests away before they reach a server.
-    const limited = Math.max(0, asked - (model.maxRps ?? Infinity))
-    const live = (asked - limited) * (1 - state.lost)
-    const lanes = state.lanes.map((lane) => {
-      const name = `${key}|${lane.key}`
-      const arrivals = live * lane.share
-      const capacity = laneCapacity(lane)
-      const step = stepQueue(backlog.get(name) ?? 0, arrivals, capacity, lane.queueMax)
-      const share = arrivals > 0 ? Math.min(1, step.rejected / arrivals) : 0
-      return { lane, name, arrivals, capacity, ...step, share }
-    })
+    const limited = Math.max(0, spread - (model.maxRps ?? Infinity))
+    const live = (spread - limited) * (1 - state.lost)
+    const lanes = state.lanes.map((lane) => serve(key, lane, live * lane.share))
     const rejected =
-      limited + (asked - limited) * state.lost + lanes.reduce((sum, lane) => sum + lane.rejected, 0)
-    const share = asked > 0 ? Math.min(1, rejected / asked) : state.lost
-    const total = lanes.reduce((sum, lane) => sum + lane.capacity, 0)
+      limited + (spread - limited) * state.lost + sum(lanes.map((lane) => lane.rejected))
     return {
+      asked: spread,
       rejected,
-      share,
-      capacity: Math.min(total, model.maxRps ?? Infinity),
+      share: spread > 0 ? Math.min(1, rejected / spread) : state.lost,
+      parts: [],
+      capacity: Math.min(sum(lanes.map((lane) => lane.capacity)), model.maxRps ?? Infinity),
       // What goes to a server that is gone is no load on the others.
-      reaching: asked * (1 - state.lost),
+      reaching: spread * (1 - state.lost),
       lanes,
     }
   }
+
+  /** Records the share turned away, for each kind of key. */
+  function turnAway(into: Map<string, number>, id: string, side: Side, step: Step) {
+    into.set(keyOf(id, side), step.share)
+    step.parts.forEach((share, part) => into.set(keyOf(id, side, part), share))
+  }
+
+  type Step = ReturnType<typeof queueFor>
 
   /** The share each component would turn away. Leaves the queues as they are. */
   function turnedAway(arrivals: Map<string, number>) {
     const result = new Map<string, number>()
     for (const [id, model] of Object.entries(models)) {
       for (const side of sidesOf(model)) {
-        const key = keyOf(id, side)
-        result.set(key, queueFor(id, model, side, arrivals.get(key) ?? 0).share)
+        turnAway(result, id, side, queueFor(id, model, side, arrivals))
       }
     }
     if (input.network) {
@@ -295,23 +416,27 @@ export function runLoad(input: LoadInput): LoadResult {
         ...(state.up !== undefined && { up: state.up, of: state.of }),
         ...(state.lost >= 1 && { down: true }),
       }
+      if (state.refused && state.refused.wanted > (refusal?.wanted ?? 0)) {
+        refusal = { component: id, ...state.refused }
+      }
       for (const side of sidesOf(model)) {
         const key = keyOf(id, side)
-        const asked = arrivals.get(key) ?? 0
-        const step = queueFor(id, model, side, asked)
-        const { share, capacity, reaching } = step
-        rejects.set(key, share)
+        const step = queueFor(id, model, side, arrivals)
+        const { asked, capacity, reaching } = step
+        const share = asked > 0 ? Math.min(1, step.rejected / asked) : step.share
+        turnAway(rejects, id, side, step)
         node.arrivals += asked
         node.rejected += step.rejected
 
         // The busiest queue speaks for the component.
-        let busiest: { arrivals: number; capacity: number; isSlow?: boolean } = {
+        let busiest: Pick<Peak, 'arrivals' | 'capacity' | 'isSlow' | 'isHot'> = {
           arrivals: reaching,
           capacity,
         }
         for (const { lane, name, arrivals: sent, capacity: room, ...queued } of step.lanes) {
           nextBacklog.set(name, queued.backlog)
           full.set(name, queued.share)
+          if (!lane.servers) continue
           const wait = waiting(lane.servers, sent, lane.serviceMs / 1000)
           waits.set(name, {
             backlogMs: (queued.backlog / room) * 1000,
@@ -321,6 +446,12 @@ export function runLoad(input: LoadInput): LoadResult {
           node.queue += queued.backlog + Math.min(sent, room) * wait.chance * wait.seconds
           if (lane.isSlow && sent / room > reaching / capacity) {
             busiest = { arrivals: sent, capacity: room, isSlow: true }
+          }
+          // A shard with far more than its share is what gives out first.
+          if (model.kind === 'cluster' && sent / room > (1.2 * reaching) / capacity) {
+            if (sent / room > busiest.arrivals / busiest.capacity) {
+              busiest = { arrivals: sent, capacity: room, isHot: true }
+            }
           }
         }
         // A side nothing uses may have no capacity at all, and nor has what is down.
@@ -343,6 +474,7 @@ export function runLoad(input: LoadInput): LoadResult {
     }
 
     // Journeys, using this second's rejections.
+    const runs = new Map<string, { total: number; count: number }>()
     const tickLatency = new Histogram()
     let answered = 0
     let failed = 0
@@ -350,7 +482,7 @@ export function runLoad(input: LoadInput): LoadResult {
       const { profile, share } = type
       const offered = rate * share
       if (share === 0) continue
-      const part = shares(profile.variants, rejects, hits)
+      const part = variantShares(profile.variants, rejects, hits)
       const good = part.map((value, i) => (profile.variants[i]!.ok ? value : 0))
       const okShare = good.reduce((sum, value) => sum + value, 0)
 
@@ -363,7 +495,7 @@ export function runLoad(input: LoadInput): LoadResult {
           let pick = rng() * okShare
           let index = 0
           while (index < good.length - 1 && (pick -= good[index]!) >= 0) index++
-          const ms = journey(profile.variants[index]!.root, { waits, full }, type.spent)
+          const ms = journey(profile.variants[index]!.root, { waits, full, runs }, type.spent)
           if (ms > timeoutMs) {
             late++
             continue
@@ -379,6 +511,7 @@ export function runLoad(input: LoadInput): LoadResult {
       answered += offered * (1 - errorRate)
       failed += offered * errorRate
     }
+    for (const [id, { total, count }] of runs) runMs.set(id, total / count)
 
     ticks.push({
       second,
@@ -404,7 +537,11 @@ export function runLoad(input: LoadInput): LoadResult {
   /** The time one sampled request takes. */
   function journey(
     visit: Visit,
-    queues: { waits: Map<string, Wait>; full: Map<string, number> },
+    queues: {
+      waits: Map<string, Wait>
+      full: Map<string, number>
+      runs: Map<string, { total: number; count: number }>
+    },
     spent: Map<string, number>,
   ): number {
     if (visit.rejected) return 0
@@ -413,7 +550,10 @@ export function runLoad(input: LoadInput): LoadResult {
     const state = states.get(visit.component)
     if (model && state) {
       const key = keyOf(visit.component, visit.side)
-      const lane = laneFor(state.lanes, key, queues.full)
+      const lanes = state.sides?.[visit.side].lanes ?? state.lanes
+      const part = partOf(visit.component, visit.key)
+      const own = part !== undefined && lanes.length > 1
+      const lane = own ? lanes[part] : laneFor(lanes, key, queues.full)
       ms = lane?.serviceMs ?? state.serviceMs
       if (lane?.mixed) {
         const { slowShare, slowMs, usualMs } = lane.mixed
@@ -444,6 +584,13 @@ export function runLoad(input: LoadInput): LoadResult {
     if (model?.kind === 'pool' && model.timeoutMs !== undefined && below > model.timeoutMs) {
       return Infinity
     }
+    if (model?.kind === 'function') {
+      const run = queues.runs.get(visit.component) ?? { total: 0, count: 0 }
+      run.total += Math.min(ms + below, model.timeoutMs)
+      run.count += 1
+      queues.runs.set(visit.component, run)
+      if (ms + below > model.timeoutMs) return Infinity
+    }
     return ms + below
   }
 
@@ -472,7 +619,7 @@ export function runLoad(input: LoadInput): LoadResult {
     const hitRatio = steadyHits(rate)
     for (const { profile, share } of types) {
       const kb = input.requests.find((item) => item.name === profile.name)?.responseKb ?? 0
-      shares(profile.variants, none, hitRatio).forEach((part, i) => {
+      variantShares(profile.variants, none, hitRatio).forEach((part, i) => {
         const perSecond = rate * share * part
         if (perSecond <= 0) return
         const variant = profile.variants[i]!
@@ -483,6 +630,9 @@ export function runLoad(input: LoadInput): LoadResult {
           const item = of(visit.component)
           if (visit.side === 'write') item.writesPerS += perSecond
           else item.readsPerS += perSecond
+          if (models[visit.component]?.kind === 'function' && !visit.rejected) {
+            item.running = (item.running ?? 0) + (perSecond * nominalMs(visit)) / 1000
+          }
           // Files are sent whole. Other calls carry little.
           const file = billing.files.includes(visit.component)
           item.throughKbPerS += perSecond * kb
@@ -532,7 +682,6 @@ export function runLoad(input: LoadInput): LoadResult {
     }
   }
 
-  const sum = (values: number[]) => values.reduce((a, b) => a + b, 0)
   const offered = sum(types.map((type) => type.offered))
 
   return {
@@ -575,7 +724,7 @@ export function runLoad(input: LoadInput): LoadResult {
       items,
       ratio: busiest.hits.get(id) ?? 0,
     })),
-    bottleneck: findBottleneck([...peaks.values()], slow, models, name),
+    bottleneck: findBottleneck([...peaks.values()], slow, models, name, refusal),
     errors: [
       ...new Map(
         profiles.flatMap(({ error }) =>

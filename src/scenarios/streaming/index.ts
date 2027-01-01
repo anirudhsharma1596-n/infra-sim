@@ -29,6 +29,8 @@ export const streaming: Scenario = {
         averageRps: DEFAULT_AVERAGE_RPS,
       },
       failures: [],
+      requests: [],
+      records: '',
     }
   },
 

@@ -45,6 +45,7 @@ const visitSchema: z.ZodType<Visit> = z.lazy(() =>
     side: sideSchema,
     rejected: z.boolean(),
     stages: z.array(z.array(visitSchema).max(200)).max(200),
+    key: z.string().optional(),
     via: z.string().optional(),
     blocked: z.boolean().optional(),
   }),
@@ -59,6 +60,7 @@ const variantSchema = z.object({
           component: z.string(),
           side: sideSchema,
           ok: z.boolean(),
+          key: z.string().optional(),
         }),
         z.object({ kind: z.literal('lookup'), group: z.string(), hit: z.boolean() }),
       ]),
@@ -78,7 +80,7 @@ const profileSchema = z.object({
         holder: z.string(),
         inMemory: z.boolean(),
         key: z.string(),
-        items: z.enum(['videos', 'users']).nullable(),
+        items: z.enum(['videos', 'users', 'items']).nullable(),
         ttlSeconds: z.number().nonnegative().nullable(),
         filled: z.boolean(),
       }),
@@ -93,6 +95,11 @@ export const messageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('enter'), test: z.number(), component: z.string() }),
   z.object({ type: z.literal('done'), runs: z.array(runSchema) }),
   z.object({ type: z.literal('profiled'), profiles: z.array(profileSchema).max(20) }),
+  z.object({
+    type: z.literal('sharded'),
+    owners: z.array(z.array(z.string().max(40)).max(1000)).max(20),
+    error: errorSchema.nullable(),
+  }),
   z.object({ type: z.literal('crashed'), message: z.string() }),
 ])
 

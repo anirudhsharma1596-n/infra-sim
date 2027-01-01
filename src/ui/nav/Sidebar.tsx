@@ -1,0 +1,64 @@
+import { components } from '../../catalog/index.ts'
+import type { ComponentType } from '../../catalog/types.ts'
+import { useDesignStore } from '../../store/designStore.ts'
+import { useNavStore } from '../../store/navStore.ts'
+import { DRAG_TYPE } from '../canvas/dragType.ts'
+import { hrefOf, useRoute } from './route.ts'
+import { sections } from './sections.ts'
+
+const item = 'flex flex-col items-start rounded-md border border-line px-3 py-1.5 text-left'
+
+export function Sidebar({ onAdd }: { onAdd: (type: ComponentType) => void }) {
+  const provider = useDesignStore((state) => state.project.provider)
+  const closed = useNavStore((state) => state.closed)
+  const route = useRoute()
+
+  return (
+    <nav
+      aria-label="Menu"
+      className="flex w-40 shrink-0 flex-col gap-1 overflow-y-auto border-r border-line bg-surface p-2 lg:w-48"
+    >
+      {sections.map(({ title, components: parts, screens }) => (
+        <details
+          key={title}
+          open={!closed[title]}
+          onToggle={(event) => useNavStore.getState().setClosed(title, !event.currentTarget.open)}
+        >
+          <summary className="cursor-pointer rounded-md px-1 py-1 text-xs font-semibold text-muted hover:bg-page">
+            {title}
+          </summary>
+          <div className="mt-1 mb-2 flex flex-col gap-1.5">
+            {parts?.map((type) => (
+              <button
+                key={type}
+                type="button"
+                draggable
+                aria-label={`Add ${components[type].label}`}
+                onClick={() => onAdd(type)}
+                onDragStart={(event) => {
+                  event.dataTransfer.setData(DRAG_TYPE, type)
+                  event.dataTransfer.effectAllowed = 'copy'
+                }}
+                className={`${item} cursor-grab hover:bg-page`}
+              >
+                <span className="text-sm font-medium">{components[type].label}</span>
+                <span className="text-xs text-muted">{components[type].name[provider]}</span>
+              </button>
+            ))}
+            {screens?.map((screen) => (
+              <a
+                key={screen.route}
+                href={hrefOf(screen.route)}
+                aria-current={route === screen.route ? 'page' : undefined}
+                className={`${item} text-sm hover:bg-page aria-[current=page]:border-ink aria-[current=page]:font-semibold`}
+              >
+                {screen.label}
+              </a>
+            ))}
+            {!parts && !screens && <p className="px-1 text-xs text-muted">Soon</p>}
+          </div>
+        </details>
+      ))}
+    </nav>
+  )
+}

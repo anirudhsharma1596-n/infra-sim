@@ -43,6 +43,27 @@ const failureSchema = z.object({
   factor: z.number().min(1).max(100).optional(),
 })
 
+/** What a request may be called. */
+export const REQUEST_NAME = /^[a-z][a-z0-9-]{0,39}$/i
+
+/** A kind of request the learner defines, on the blank canvas. */
+const requestSchema = z.object({
+  name: z.string().regex(REQUEST_NAME),
+  path: z.string().max(200),
+  /** What differs from one of these requests to the next, which decides what caching can do. */
+  varies: z.enum(['nothing', 'users', 'items']),
+  /** A JSON object sent with the request, as the learner typed it. */
+  body: z.string().max(2000).default(''),
+  /** The p99 latency to stay under. */
+  p99Ms: z.number().int().min(1).max(600_000),
+  /** The status a test run should get back. */
+  expect: z.number().int().min(100).max(599),
+  /** Which box Users sends it to, when they are connected to more than one. */
+  to: z.string().max(40).optional(),
+})
+
+export const MAX_REQUESTS = 8
+
 const projectSchema = z.object({
   version: z.literal(1),
   scenarioId: z.string(),
@@ -61,6 +82,10 @@ const projectSchema = z.object({
   }),
   /** What breaks during a load run. */
   failures: z.array(failureSchema).max(20).default([]),
+  /** Only the blank canvas uses these two. */
+  requests: z.array(requestSchema).max(MAX_REQUESTS).default([]),
+  /** What the databases start with, as a JSON object the learner typed. */
+  records: z.string().max(20_000).default(''),
 })
 
 export type Project = z.infer<typeof projectSchema>
@@ -68,6 +93,7 @@ export type ProjectNode = Project['nodes'][number]
 export type ProjectEdge = Project['edges'][number]
 export type Failure = Project['failures'][number]
 export type FailureKind = Failure['kind']
+export type ProjectRequest = Project['requests'][number]
 
 export type ParseResult = { ok: true; project: Project } | { ok: false; reason: string }
 
@@ -89,6 +115,10 @@ export function parseProject(input: unknown): ParseResult {
   }
   if (project.nodes.filter((node) => node.type === 'users').length !== 1) {
     return refuse('A project needs exactly one Users component.')
+  }
+
+  if (new Set(project.requests.map((request) => request.name)).size < project.requests.length) {
+    return refuse('Two requests share a name.')
   }
 
   if (project.nodes.filter((node) => node.type === 'virtual-network').length > 1) {

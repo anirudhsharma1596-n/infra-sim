@@ -11,6 +11,15 @@ export interface Peak {
   rejected: number
   /** Only the slow server is this busy. */
   isSlow?: boolean
+  /** Only one shard is this busy. */
+  isHot?: boolean
+}
+
+/** A database that had no connections left for some app servers. */
+export interface Refusal {
+  component: string
+  wanted: number
+  allowed: number
 }
 
 /** A request type that is slower than its target, and where its time goes. */
@@ -28,7 +37,8 @@ const percent = (share: number) => `${Math.round(share * 100)}%`
 
 function unit(model: NodeModel | undefined, side: Side): string {
   // Only a database counts reads and writes apart.
-  if (model?.kind !== 'limit' || model.writeRps === 0) return 'requests/s'
+  const apart = model?.kind === 'cluster' || (model?.kind === 'limit' && model.writeRps > 0)
+  if (!apart) return 'requests/s'
   return side === 'write' ? 'writes/s' : 'reads/s'
 }
 
@@ -37,22 +47,43 @@ export function findBottleneck(
   slow: Slow[],
   models: Record<string, NodeModel>,
   name: (id: string) => string,
+  refusal?: Refusal,
 ): { component: string | null; text: string } {
   const load = (peak: Peak) => peak.arrivals / peak.capacity
   const busiest = peaks.filter((peak) => peak.arrivals > 0).sort((a, b) => load(b) - load(a))[0]
   if (!busiest) return { component: null, text: 'Nothing received any traffic.' }
 
-  const { component, side, arrivals, capacity, rejected, isSlow } = busiest
+  const { component, side, arrivals, capacity, rejected, isSlow, isHot } = busiest
   const used = load(busiest)
+  const model = models[component]
+  if (model?.kind === 'function' && used >= FULL) {
+    const seconds = model.concurrency / capacity
+    return {
+      component,
+      text: `${name(component)} is out of room: ${count(model.concurrency)} can run at once, and each run takes about ${seconds.toFixed(1)} s, so ${count(capacity)} requests/s is the most. ${count(arrivals)} asked, and ${percent(rejected)} are turned away.`,
+    }
+  }
+  if (used < FULL && refusal) {
+    return {
+      component: refusal.component,
+      text: `${name(refusal.component)} runs out of connections: app servers want ${count(refusal.wanted)}, it allows ${count(refusal.allowed)}. The rest are refused.`,
+    }
+  }
   let text: string
   if (used >= FULL) {
     const result = rejected
       ? `${percent(rejected)} are turned away.`
       : 'Requests queue up and wait.'
     const units = unit(models[component], side)
-    text = isSlow
-      ? `The slow server in ${name(component)} is overloaded: ${count(arrivals)} ${units} sent to it, ${count(capacity)} possible. ${result}`
-      : `${name(component)} is overloaded: ${count(arrivals)} ${units} asked, ${count(capacity)} possible. ${result}`
+    const asked = `${count(arrivals)} ${units}`
+    const possible = `${count(capacity)} possible. ${result}`
+    if (isSlow) {
+      text = `The slow server in ${name(component)} is overloaded: ${asked} sent to it, ${possible}`
+    } else if (isHot) {
+      text = `One shard of ${name(component)} is overloaded: ${asked} sent to it, ${possible} More shards won’t help if one key gets most of them.`
+    } else {
+      text = `${name(component)} is overloaded: ${asked} asked, ${possible}`
+    }
   } else if (used >= CLOSE) {
     text = `${name(component)} is close to its limit: ${percent(used)} busy at the busiest second.`
   } else {

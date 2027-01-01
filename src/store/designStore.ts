@@ -1,8 +1,8 @@
 import { create } from 'zustand'
 import type { ComponentType } from '../catalog/types.ts'
 import * as design from '../engine/design.ts'
-import type { Failure, Project, ProjectEdge } from '../engine/project.ts'
-import { streaming } from '../scenarios/streaming/index.ts'
+import type { Failure, Project, ProjectEdge, ProjectRequest } from '../engine/project.ts'
+import { createProject, type ScenarioId } from '../scenarios/index.ts'
 
 const HISTORY_LIMIT = 100
 
@@ -16,9 +16,16 @@ interface Step {
   exact: boolean
 }
 
+/** A canvas that isn't showing, kept as it was left. */
+interface Parked {
+  project: Project
+  past: Step[]
+  future: Step[]
+}
+
 /**
- * Undoing a change on the canvas must not throw away code, traffic settings or
- * the failures set up.
+ * Undoing a change on the canvas must not throw away code, traffic settings, the
+ * failures set up or the requests written.
  */
 function keepCode(restored: Project, current: Project): Project {
   const nodes = restored.nodes.map((node) => {
@@ -33,7 +40,8 @@ function keepCode(restored: Project, current: Project): Project {
       ...(now.unreviewed && { unreviewed: true }),
     }
   })
-  return { ...restored, nodes, traffic: current.traffic, failures: current.failures }
+  const { traffic, failures, requests, records } = current
+  return { ...restored, nodes, traffic, failures, requests, records }
 }
 
 interface DesignState {
@@ -48,8 +56,15 @@ interface DesignState {
   notice: string | null
   saveState: SaveState
 
+  /** The canvases not showing, by scenario id. */
+  parked: Partial<Record<string, Parked>>
+
   /** Starts afresh with this design: nothing to undo. */
   load: (project: Project) => void
+  /** Sets a design aside for its canvas, without showing it. */
+  park: (project: Project) => void
+  /** Shows another canvas, and keeps this one for later. */
+  open: (scenarioId: ScenarioId) => void
   /** Swaps in another design, such as an import, as a step that can be undone. */
   replace: (project: Project) => void
   add: (type: ComponentType, at: design.Point) => void
@@ -62,6 +77,9 @@ interface DesignState {
   setCode: (id: string, code: string) => void
   /** The learner has agreed to run the imported code. */
   markReviewed: () => void
+  /** The requests and starting records aren't undo steps: they are typed, like code. */
+  setRequests: (requests: ProjectRequest[], mix?: Project['traffic']['mix']) => void
+  setRecords: (records: string) => void
   /** Traffic settings and failures are not undo steps either. */
   setTraffic: (changes: Partial<Project['traffic']>) => void
   setFailures: (failures: Failure[]) => void
@@ -99,16 +117,45 @@ export const useDesignStore = create<DesignState>()((set, get) => {
   }
 
   return {
-    project: streaming.createProject(),
+    project: createProject('streaming'),
     past: [],
     future: [],
     beforeMove: null,
     ...nothingSelected,
     notice: null,
     saveState: 'saved',
+    parked: {},
 
     load: (project) =>
       set({ project, past: [], future: [], beforeMove: null, ...nothingSelected, notice: null }),
+
+    park: (project) =>
+      set({ parked: { ...get().parked, [project.scenarioId]: { project, past: [], future: [] } } }),
+
+    open: (scenarioId) => {
+      const { project, past, future, parked } = get()
+      if (project.scenarioId === scenarioId) return
+      const next = parked[scenarioId] ?? {
+        project: createProject(scenarioId),
+        past: [],
+        future: [],
+      }
+      set({
+        ...next,
+        parked: { ...parked, [project.scenarioId]: { project, past, future } },
+        beforeMove: null,
+        ...nothingSelected,
+        notice: null,
+      })
+    },
+
+    setRequests: (requests, mix) => {
+      const { project } = get()
+      const traffic = mix ? { ...project.traffic, mix } : project.traffic
+      set({ project: { ...project, requests, traffic }, future: [] })
+    },
+
+    setRecords: (records) => set({ project: { ...get().project, records }, future: [] }),
 
     replace: (project) => {
       commit(project, get().project, true)

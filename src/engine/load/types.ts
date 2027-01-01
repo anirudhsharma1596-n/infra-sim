@@ -11,7 +11,7 @@ import type { Failure, Project, ProjectEdge } from '../project.ts'
 export type Side = 'read' | 'write'
 
 /** What there are many of, so that each has its own key. */
-export type Items = 'videos' | 'users'
+export type Items = 'videos' | 'users' | 'items'
 
 /** One visit on a path. Calls in one stage run at the same time. */
 export interface Visit {
@@ -20,6 +20,8 @@ export interface Visit {
   /** Turned away, so it does no work and calls nothing. */
   rejected: boolean
   stages: Visit[][]
+  /** On a database call, the key, when every request asks for the same one. */
+  key?: string
   /** The virtual network, when the call goes out through its NAT gateway. */
   via?: string
   /** The NAT gateway was down, so the call never got there. */
@@ -28,7 +30,7 @@ export interface Visit {
 
 /** Something that can go either way, and so splits a request's path. */
 export type Decision =
-  | { kind: 'call'; component: string; side: Side; ok: boolean }
+  | { kind: 'call'; component: string; side: Side; ok: boolean; key?: string }
   | { kind: 'lookup'; group: string; hit: boolean }
 
 export interface Variant {
@@ -64,6 +66,7 @@ export interface RequestProfile {
 export interface LoadRequest {
   name: string
   entry: LogicRequest['entry']
+  to?: string
   /** Two examples that differ only in which video or user they are for. */
   samples: [LogicRequest['request'], LogicRequest['request']]
   varies: Items
@@ -73,8 +76,10 @@ export interface LoadRequest {
 export interface ScenarioLoad {
   requests: (LoadRequest & { label: string; p99Ms: number; responseKb: number })[]
   /** How many videos and users there are. Made up, so shown to the learner. */
-  audience: Record<Items, number> & { skew: number }
+  audience: Record<Exclude<Items, 'items'>, number> & { items?: number; skew: number }
   maxErrorRate: number
+  /** How long a user waits before giving up, if not the usual time. */
+  giveUpMs?: number
   /** Extra items the profile's second samples need. */
   data: Pick<ScenarioData, 'database' | 'storage'>
 }
@@ -118,12 +123,69 @@ export type NodeModel =
       replicas?: ReplicaSet
     }
   | {
+      /** Your code on Lambda: no queue, and a limit on how many run at once. */
+      kind: 'function'
+      concurrency: number
+      /** Time its own code takes. A run also lasts as long as what it waits for. */
+      serviceMs: number
+      spread: number
+      /** A run that takes longer is stopped. */
+      timeoutMs: number
+    }
+  | {
+      /** A database on its own servers: reads and writes queue apart. */
+      kind: 'cluster'
+      readMs: number
+      writeMs: number
+      spread: number
+      queueMax: number
+      /** Requests one server works on at once. */
+      atOnce: number
+      topology: Topology
+    }
+  | {
       /** A managed rate limit: the excess is turned away at once. */
       kind: 'limit'
       serviceMs: number
       spread: number
       readRps: number
       writeRps: number
+    }
+
+/** How the servers of a database are arranged. */
+export type Topology =
+  | {
+      /** One primary takes the writes. Read replicas share the reads. */
+      engine: 'postgres'
+      replicas: number
+      /** A spare primary in a second zone. */
+      standby: boolean
+      zones: number
+      /** Seconds for the standby to take over. */
+      failoverS: number
+      maxConnections: number
+      connectionsPerServer: number
+      /** The app servers that hold connections to it. */
+      callers: string[]
+    }
+  | {
+      /** Keys are split into shards, each a primary and its copies. */
+      engine: 'mongodb'
+      shards: number
+      copies: number
+      zones: number
+      /** Seconds to elect a new primary. */
+      electionS: number
+      majorityWrites: boolean
+    }
+  | {
+      /** Every node is alike, and each key is kept on `copies` of them. */
+      engine: 'cassandra'
+      nodes: number
+      copies: number
+      readNeeds: number
+      writeNeeds: number
+      zones: number
     }
 
 export interface Fleet {

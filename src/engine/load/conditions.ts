@@ -2,7 +2,8 @@
 // load balancer still sends to, what has been emptied, and whether private
 // servers have a way out. Failures and Auto Scaling act here.
 import type { Failure } from '../project.ts'
-import type { Event, Fleet, LoadInput, NodeModel } from './types.ts'
+import { createCluster, type Snapshot, type Stopped } from './cluster.ts'
+import type { Event, Fleet, LoadInput, NodeModel, Side, Topology } from './types.ts'
 
 /** A group of servers that share one queue. */
 export interface Lane {
@@ -26,6 +27,10 @@ export interface State {
   lanes: Lane[]
   up?: number
   of?: number
+  /** A database on servers: its reads and writes, part by part. */
+  sides?: Record<Side, { lost: number[]; lanes: Lane[] }>
+  /** More connections are wanted than the database allows. */
+  refused?: { wanted: number; allowed: number }
 }
 
 interface Server {
@@ -39,6 +44,8 @@ interface Server {
   downFor: number
   upFor: number
   wasDown: boolean
+  /** Down while another server could have taken its requests. */
+  missed: boolean
   replacement?: Server
 }
 
@@ -56,10 +63,32 @@ const server = (zone: number, readyAt = 0): Server => ({
   downFor: 0,
   upFor: 0,
   wasDown: false,
+  missed: false,
 })
 
 const active = (failure: Failure, second: number) =>
   second >= failure.atS && second < failure.atS + failure.forS
+
+const count = (value: number) => value.toLocaleString('en-US')
+const percent = (share: number) => `${Math.round(share * 100)}%`
+const mean = (values: number[]) => values.reduce((sum, value) => sum + value, 0) / values.length
+
+/** What to say when one server of a database stops. */
+function stoppedText(name: string, topology: Topology, stopped: Stopped): string {
+  if (topology.engine === 'cassandra') return `A node of ${name} stopped.`
+  if (topology.engine === 'postgres') {
+    if (stopped === 'secondary') return `A read replica of ${name} stopped.`
+    return topology.standby
+      ? `The primary of ${name} stopped. Its standby takes over in about ${topology.failoverS} s.`
+      : `The primary of ${name} stopped. It has no standby, so writes fail until it is back.`
+  }
+  if (topology.copies === 1) return `A server of ${name} stopped. Its shard has no other copy.`
+  if (stopped === 'secondary') return `A secondary of ${name} stopped.`
+  const lost = topology.majorityWrites
+    ? ''
+    : ' Writes made just before may be lost: with write concern 1 they were not yet copied.'
+  return `A primary of ${name} stopped. Its shard elects another in up to ${topology.electionS} s.${lost}`
+}
 
 export function createConditions(input: LoadInput) {
   const failures = input.failures ?? []
@@ -110,6 +139,18 @@ export function createConditions(input: LoadInput) {
     }
   }
 
+  // Databases on servers.
+  const clusters = new Map(
+    Object.entries(input.models).flatMap(([id, model]) =>
+      model.kind === 'cluster'
+        ? [[id, { topology: model.topology, cluster: createCluster(model.topology) }] as const]
+        : [],
+    ),
+  )
+  /** Share of reads and of writes nothing could answer, the second before. */
+  const failing = new Map<string, string>()
+  const connectionsWanted = new Map<string, number>()
+
   // App servers, one by one.
   const fleets = new Map(
     Object.entries(input.models).flatMap(([id, model]) =>
@@ -131,7 +172,11 @@ export function createConditions(input: LoadInput) {
       if (failure.atS !== second) continue
       const until = second + failure.forS
 
-      if (failure.kind === 'kill-server' || failure.kind === 'slow-server') {
+      const database = clusters.get(failure.target)
+      if (failure.kind === 'kill-server' && database) {
+        const stopped = database.cluster.kill(second, until)
+        if (stopped) say(second, stoppedText(name(failure.target), database.topology, stopped))
+      } else if (failure.kind === 'kill-server' || failure.kind === 'slow-server') {
         const chosen = fleets.get(failure.target)?.find((item) => alive(item, second))
         if (!chosen) continue
         if (failure.kind === 'kill-server') {
@@ -151,6 +196,10 @@ export function createConditions(input: LoadInput) {
             say(second, `${hit.length} of ${servers.length} servers in ${name(id)} stopped.`)
           }
         }
+        for (const [id, { cluster }] of clusters) {
+          const stopped = cluster.loseZone(second, ZONES.indexOf(failure.target), until)
+          if (stopped) say(second, `${stopped} of the servers in ${name(id)} stopped.`)
+        }
         if (input.network?.nat === 'one' && failure.target === 'a') {
           say(second, 'The only NAT gateway was in that zone, so private servers have no way out.')
         }
@@ -165,21 +214,44 @@ export function createConditions(input: LoadInput) {
 
   /** Health checks: the load balancer leaves a server out, and takes it back. */
   function check(id: string, servers: Server[], fleet: Fleet, second: number) {
+    // Servers lost together have the same thing to report, which is said once.
+    const report = (text: string) => {
+      if (!events.some((event) => event.second === second && event.text === text)) {
+        say(second, text)
+      }
+    }
+    const unnoticed = (noticeS: number, why: string) =>
+      report(
+        `The load balancer didn't notice: it takes ${noticeS} s of failed health checks, and ${why}.`,
+      )
+
     for (const item of servers) {
       if (second < item.readyAt) continue
       const up = alive(item, second)
-      if (up && item.wasDown) say(second, `The stopped server in ${name(id)} is back.`)
+      if (up && item.wasDown) report(`The stopped server in ${name(id)} is back.`)
       item.wasDown = !up
 
       if (!fleet.balancer) continue
+      const { noticeS, rejoinS } = fleet.balancer
+      // Back while the load balancer was still sending to it.
+      if (up && item.registered && item.missed) {
+        unnoticed(noticeS, `the server in ${name(id)} was back after ${item.downFor} s`)
+      }
       item.downFor = up ? 0 : item.downFor + 1
       item.upFor = up ? item.upFor + 1 : 0
-      if (item.registered && item.downFor > fleet.balancer.noticeS) {
+      item.missed =
+        !up && (item.missed || servers.some((other) => other !== item && alive(other, second)))
+
+      if (item.registered && item.downFor > noticeS) {
         item.registered = false
-        say(second, `The load balancer stopped sending to the stopped server in ${name(id)}.`)
-      } else if (!item.registered && item.upFor > fleet.balancer.rejoinS) {
+        report(`The load balancer stopped sending to the stopped server in ${name(id)}.`)
+      } else if (!item.registered && item.upFor > rejoinS) {
         item.registered = true
-        say(second, `The load balancer sends to the server in ${name(id)} again.`)
+        report(`The load balancer sends to the server in ${name(id)} again.`)
+      }
+      // Or still down, and still sent to, when the run ends.
+      if (item.registered && item.missed && second === input.traffic.durationS - 1) {
+        unnoticed(noticeS, `the run ended ${item.downFor} s after the server in ${name(id)} stopped`)
       }
     }
   }
@@ -293,6 +365,89 @@ export function createConditions(input: LoadInput) {
     return state
   }
 
+  /** Says so when what a database can answer changes. */
+  function report(id: string, snapshot: Snapshot, second: number) {
+    if (snapshot.tookOver) {
+      say(
+        second,
+        {
+          standby: `The standby of ${name(id)} took over.`,
+          election: `${name(id)} elected a new primary.`,
+          'primary-back': `The primary of ${name(id)} was back before its standby could take over.`,
+        }[snapshot.tookOver],
+      )
+    }
+    const failed = [
+      [mean(snapshot.read.lost), 'reads'] as const,
+      [mean(snapshot.write.lost), 'writes'] as const,
+    ].flatMap(([share, what]) => (share ? [`${percent(share)} of ${what}`] : []))
+    const now = failed.length ? `${name(id)} can’t answer ${failed.join(' and ')}.` : ''
+    if (now === (failing.get(id) ?? '')) return
+    failing.set(id, now)
+    say(second, now || `${name(id)} answers everything again.`)
+  }
+
+  function clusterState(
+    id: string,
+    model: Extract<NodeModel, { kind: 'cluster' }>,
+    second: number,
+    factor: number,
+  ): State {
+    const snapshot = clusters.get(id)!.cluster.at(second)
+    report(id, snapshot, second)
+    const side = (which: Side) => {
+      const { lost, servers } = snapshot[which]
+      const serviceMs = (which === 'read' ? model.readMs : model.writeMs) * factor
+      return {
+        lost,
+        lanes: servers.map((count, i) => ({
+          key: String(i),
+          share: 1 / servers.length,
+          servers: count * model.atOnce,
+          serviceMs,
+          queueMax: model.queueMax,
+        })),
+      }
+    }
+    const gone = [...snapshot.read.lost, ...snapshot.write.lost].every((share) => share >= 1)
+    return {
+      lost: gone ? 1 : 0,
+      serviceMs: model.readMs * factor,
+      lanes: [],
+      sides: { read: side('read'), write: side('write') },
+      up: snapshot.up,
+      of: snapshot.of,
+    }
+  }
+
+  /** PostgreSQL turns away the app servers it has no connections left for. */
+  function limitConnections(states: Map<string, State>, second: number) {
+    for (const [id, { topology }] of clusters) {
+      if (topology.engine !== 'postgres') continue
+      const servers = topology.callers.reduce((sum, caller) => {
+        const model = input.models[caller]
+        return sum + (states.get(caller)?.up ?? (model?.kind === 'pool' ? model.instances : 0))
+      }, 0)
+      const wanted = servers * topology.connectionsPerServer
+      if (wanted <= topology.maxConnections) continue
+
+      const state = states.get(id)!
+      const allowed = topology.maxConnections
+      const refused = 1 - allowed / wanted
+      for (const side of Object.values(state.sides!)) {
+        side.lost = side.lost.map((lost) => 1 - (1 - lost) * (1 - refused))
+      }
+      state.refused = { wanted, allowed }
+      if (connectionsWanted.get(id) !== wanted) {
+        connectionsWanted.set(id, wanted)
+        say(
+          second,
+          `App servers want ${count(wanted)} connections to ${name(id)}, which allows ${count(allowed)}. The rest are refused.`,
+        )
+      }
+    }
+  }
+
   return {
     events,
 
@@ -311,14 +466,16 @@ export function createConditions(input: LoadInput) {
               : product,
           1,
         )
-        const serviceMs = model.serviceMs * factor
+        const serviceMs = (model.kind === 'cluster' ? model.readMs : model.serviceMs) * factor
         const down =
           failures.some(
             (failure) =>
               failure.kind === 'ai-down' && failure.target === id && active(failure, second),
           ) || !!gone.get(id)?.some(({ from, to }) => second >= from && second < to)
 
-        if (model.kind === 'limit') {
+        if (model.kind === 'cluster') {
+          states.set(id, clusterState(id, model, second, factor))
+        } else if (model.kind === 'limit' || model.kind === 'function') {
           states.set(id, { lost: down ? 1 : 0, serviceMs, lanes: [] })
         } else if (model.fleet) {
           const servers = fleets.get(id)!
@@ -343,6 +500,7 @@ export function createConditions(input: LoadInput) {
           })
         }
       }
+      limitConnections(states, second)
       return states
     },
 

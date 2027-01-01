@@ -14,9 +14,10 @@ export function buildProfileJob(project: Project, scenario: Scenario): ProfileJo
     kind: 'profile',
     seed: project.seed,
     design: designOf(project, scenario),
-    requests: load.requests.map(({ name, entry, samples, varies }) => ({
+    requests: load.requests.map(({ name, entry, to, samples, varies }) => ({
       name,
       entry,
+      ...(to && { to }),
       samples,
       varies,
     })),
@@ -56,7 +57,7 @@ export function buildLoadInput(
     audience: load.audience,
     maxErrorRate: load.maxErrorRate,
     hopMs: hopMs.value,
-    timeoutMs: timeoutMs.value,
+    timeoutMs: load.giveUpMs ?? timeoutMs.value,
     failures: project.failures,
     ...(network && {
       network: { id: network.rules.id, nat: network.rules.nat, zones: network.zones },
@@ -65,6 +66,11 @@ export function buildLoadInput(
     zones: Object.fromEntries(
       setups.flatMap(({ node, model }) => {
         if (node.type === 'load-balancer' || node.type === 'cache') return [[node.id, 1] as const]
+        // Every Cassandra node takes requests. The others have one primary.
+        if (model?.kind === 'cluster') {
+          const { engine, zones } = model.topology
+          return [[node.id, engine === 'cassandra' ? zones : 1] as const]
+        }
         const fleet = model?.kind === 'pool' ? model.fleet : undefined
         return fleet ? [[node.id, fleet.zones] as const] : []
       }),

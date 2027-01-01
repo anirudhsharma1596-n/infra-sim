@@ -106,6 +106,17 @@ test('killing the only server causes errors', async ({ page }) => {
   await expect(node(page, 'app')).toContainText('✗ down')
 })
 
+test('says why the load balancer did not react to a short failure', async ({ page }) => {
+  await openSolution(page)
+
+  await page.getByRole('button', { name: '+ Add a failure' }).click()
+  await runLoad(page)
+
+  await expect(page.getByTestId('events')).toContainText(
+    "The load balancer didn't notice: it takes 60 s of failed health checks",
+  )
+})
+
 test('every number shows a source or says it is an estimate', async ({ page }) => {
   await openSolution(page)
 

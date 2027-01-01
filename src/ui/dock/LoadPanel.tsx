@@ -4,7 +4,7 @@ import { setupOf } from '../../catalog/setup.ts'
 import { displayName } from '../../engine/design.ts'
 import type { LoadResult } from '../../engine/load/types.ts'
 import { errorText } from '../../engine/logic/judge.ts'
-import { streaming } from '../../scenarios/streaming/index.ts'
+import { scenarioOf } from '../../scenarios/index.ts'
 import { useDesignStore } from '../../store/designStore.ts'
 import { useDockStore } from '../../store/dockStore.ts'
 import { useLoadStore, type LoadRun } from '../../store/loadStore.ts'
@@ -96,6 +96,10 @@ function Events({ result }: { result: LoadResult }) {
 }
 
 function Results({ result }: { result: LoadResult }) {
+  const maxErrorRate = useDesignStore(
+    (state) => scenarioOf(state.project).load.maxErrorRate,
+  )
+
   return (
     <div className="flex flex-col items-start gap-2" data-testid="load-results">
       <p>
@@ -150,7 +154,7 @@ function Results({ result }: { result: LoadResult }) {
         </table>
       </div>
       <p className="text-xs text-muted">
-        Errors must be under {percent(streaming.load.maxErrorRate)}. Latency counts answered
+        Errors must be under {percent(maxErrorRate)}. Latency counts answered
         requests only. All of this is an estimate from a model, not a measurement.
       </p>
       <Hits result={result} />
@@ -279,7 +283,7 @@ function Playback({ result }: { result: LoadResult }) {
 
 function Assumptions() {
   const project = useDesignStore((state) => state.project)
-  const { audience, requests } = streaming.load
+  const { audience, requests, giveUpMs = timeoutMs.value } = scenarioOf(project).load
   const sized = project.nodes.flatMap((node) => {
     const { model } = setupOf(project, node)
     return model ? [{ node, model }] : []
@@ -299,8 +303,10 @@ function Assumptions() {
           sources. Times taken are all estimates.
         </li>
         <li>
-          {count(audience.videos)} videos and {count(audience.users)} users, the popular ones asked
-          for far more often (made up).
+          {project.scenarioId === 'blank'
+            ? `${count(audience.items ?? 0)} items`
+            : `${count(audience.videos)} videos`}{' '}
+          and {count(audience.users)} users, the popular ones asked for far more often (made up).
         </li>
         <li>
           Responses of{' '}
@@ -311,7 +317,7 @@ function Assumptions() {
         </li>
         <li>
           {hopMs.value} ms to cross each arrow, {crossZoneMs.value} ms more between zones, and users
-          give up after {time(timeoutMs.value)} (estimate).
+          give up after {time(giveUpMs)} (estimate).
         </li>
         <li>Caches have had time to fill. Only caching through memory or a Cache counts.</li>
       </ul>

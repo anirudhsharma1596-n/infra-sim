@@ -1,9 +1,10 @@
 import { useState } from 'react'
 import { components } from '../../catalog/index.ts'
+import { isDatabase } from '../../catalog/types.ts'
 import { setupOf } from '../../catalog/setup.ts'
 import { displayName } from '../../engine/design.ts'
 import type { ProjectEdge, ProjectNode } from '../../engine/project.ts'
-import { streaming } from '../../scenarios/streaming/index.ts'
+import { scenarioOf } from '../../scenarios/index.ts'
 import { edgeId, useDesignStore } from '../../store/designStore.ts'
 import { useDockStore } from '../../store/dockStore.ts'
 import { useLoadStore } from '../../store/loadStore.ts'
@@ -32,20 +33,30 @@ export function Inspector() {
 }
 
 function Brief() {
+  const project = useDesignStore((state) => state.project)
+  const { title, brief } = scenarioOf(project)
+  const blank = project.scenarioId === 'blank'
+
   return (
     <>
-      <h2 className="text-base font-semibold">{streaming.title}</h2>
-      <p>{streaming.brief}</p>
+      <h2 className="text-base font-semibold">{title}</h2>
+      <p>{brief}</p>
       <h3 className={heading}>Requests</h3>
-      <ul className="flex list-disc flex-col gap-1 pl-4 text-muted">
-        <li>
-          <code>/catalog</code> and <code>/recommend</code> go to the API gateway, with a token that
-          is the user's name.
-        </li>
-        <li>
-          <code>/video/7</code> goes to the CDN.
-        </li>
-      </ul>
+      {blank ? (
+        <p className="text-muted">
+          Write them on the Requests tab: what is sent, how often and how fast the answer must be.
+        </p>
+      ) : (
+        <ul className="flex list-disc flex-col gap-1 pl-4 text-muted">
+          <li>
+            <code>/catalog</code> and <code>/recommend</code> go to the API gateway, with a token
+            that is the user's name.
+          </li>
+          <li>
+            <code>/video/7</code> goes to the CDN.
+          </li>
+        </ul>
+      )}
       <h3 className={heading}>How to build</h3>
       <ul className="flex list-disc flex-col gap-2 pl-4 text-muted">
         <li>Click a component on the left, or drag it onto the canvas.</li>
@@ -63,7 +74,8 @@ function NodeDetails({ node }: { node: ProjectNode }) {
   const { connect, remove } = useDesignStore.getState()
 
   const { calls, help, name, messages, runtime } = components[node.type]
-  const note = streaming.notes[node.type]
+  // Every database holds the same records.
+  const note = scenarioOf(project).notes[isDatabase(node.type) ? 'database' : node.type]
   const canCall = calls === 'any' || calls.length > 0
   const connects = runtime !== 'setting'
   const others = project.nodes.filter(

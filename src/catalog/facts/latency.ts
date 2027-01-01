@@ -13,9 +13,19 @@ export const serviceMs: Record<ComponentType, Fact> = {
   'app-server': guess(10),
   cache: guess(1),
   database: guess(8),
+  // For the databases on servers, the time of a read.
+  postgres: guess(5),
+  mongodb: guess(5),
+  cassandra: guess(6),
   // Kept below AWS's guidance so results match the earlier milestone.
   'object-storage': guess(30, 'AWS says small files typically take 100–200 ms'),
   'ai-model': guess(800),
+  'embedding-model': guess(50),
+  // A search of an index held in memory.
+  'vector-db': guess(20),
+  // Their own code, with one whole vCPU.
+  agent: guess(10),
+  tool: guess(20),
 }
 
 /** Network time for a message to cross one arrow, in either direction. */

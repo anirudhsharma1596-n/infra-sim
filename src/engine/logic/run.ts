@@ -3,7 +3,7 @@
 // host does that, inside the sandbox.
 import { hopMs, serviceMs } from '../../catalog/facts/latency.ts'
 import { components } from '../../catalog/index.ts'
-import type { ComponentType } from '../../catalog/types.ts'
+import { isDatabase, sideOf, type ComponentType } from '../../catalog/types.ts'
 import { route } from '../network.ts'
 import { createBuiltIn, type BuiltIn } from './builtins.ts'
 import { describeError, plain, SimError } from './errors.ts'
@@ -48,7 +48,7 @@ function createWorld(job: World, control?: Control) {
     handles,
     storeFor(node: Node) {
       let store = stores.get(node.id)
-      if (!store) stores.set(node.id, (store = createBuiltIn(node.type, job.data)))
+      if (!store) stores.set(node.id, (store = createBuiltIn(node.type, job.data, node.options)))
       return store
     },
     memoryFor(node: Node, record: Call): Memory {
@@ -203,13 +203,14 @@ async function runRequest(
       memory: [],
     }
     parent.calls.push(record)
-    const side = target.type === 'database' && op === 'put' ? 'write' : 'read'
+    const side = sideOf(target.type, typeof op === 'string' ? op : undefined)
     if (path.via) {
       record.via = path.via
       // A profile also finds out what happens when the NAT gateway is down.
       if (control?.rejects(path.via, 'read')) record.blocked = record.rejected = true
     }
-    if (!record.blocked && control?.rejects(target.id, side)) record.rejected = true
+    const asked = isDatabase(target.type) ? record.key : undefined
+    if (!record.blocked && control?.rejects(target.id, side, asked)) record.rejected = true
 
     await clock.sleep(hopMs.value)
     await clock.sleep(serviceMs[target.type].value)
@@ -242,9 +243,12 @@ async function runRequest(
     return { response, trace, timeMs, error }
   }
 
-  const entry = item.entry
-    .flatMap((type) => job.design.nodes.filter((node) => node.type === type))
-    .find((node) => calledBy(users, node.id))
+  const chosen = item.to === undefined ? undefined : calledBy(users, item.to)
+  const entry =
+    chosen ??
+    item.entry
+      .flatMap((type) => job.design.nodes.filter((node) => node.type === type))
+      .find((node) => calledBy(users, node.id))
   if (!entry) {
     const wanted = item.entry.map((type) => entryNames[type] ?? components[type].label)
     error = {

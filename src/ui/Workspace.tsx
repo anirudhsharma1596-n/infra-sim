@@ -4,9 +4,9 @@ import type { ComponentType } from '../catalog/types.ts'
 import { freePosition, NODE_HEIGHT, NODE_WIDTH } from '../engine/design.ts'
 import { useDesignStore } from '../store/designStore.ts'
 import { Canvas } from './canvas/Canvas.tsx'
-import { Palette } from './canvas/Palette.tsx'
 import { Dock } from './dock/Dock.tsx'
 import { Inspector } from './inspector/Inspector.tsx'
+import { Sidebar } from './nav/Sidebar.tsx'
 
 export function Workspace() {
   const canvas = useRef<HTMLDivElement>(null)
@@ -24,7 +24,7 @@ export function Workspace() {
 
   return (
     <main className="flex min-h-0 flex-1">
-      <Palette onAdd={addAtCentre} />
+      <Sidebar onAdd={addAtCentre} />
       <div className="flex min-w-0 flex-1 flex-col">
         <div ref={canvas} className="relative min-h-0 flex-1">
           <Canvas />

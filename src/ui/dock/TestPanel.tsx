@@ -1,10 +1,11 @@
 import { describePath } from '../../engine/logic/path.ts'
 import type { ScenarioTest } from '../../engine/logic/types.ts'
-import { streaming } from '../../scenarios/streaming/index.ts'
+import { scenarioOf } from '../../scenarios/index.ts'
 import { useDesignStore } from '../../store/designStore.ts'
 import { useDockStore } from '../../store/dockStore.ts'
 import { useRunStore, type TestResult } from '../../store/runStore.ts'
 import { designSignature } from '../../store/signature.ts'
+import { RequestEditor } from './RequestEditor.tsx'
 import { Review } from './Review.tsx'
 import { button } from './styles.ts'
 
@@ -12,8 +13,12 @@ export function TestPanel() {
   const { running, results, failure, ranSignature } = useRunStore()
   const project = useDesignStore((state) => state.project)
   const stale = results !== null && ranSignature !== designSignature(project)
+  const blank = project.scenarioId === 'blank'
+  const { tests } = scenarioOf(project)
 
-  let summary = 'Run the tests to check your design.'
+  let summary = blank
+    ? 'Run the requests to see what your design answers.'
+    : 'Run the tests to check your design.'
   if (running) summary = 'Running…'
   else if (results) {
     summary = `${results.filter((result) => result.passed).length} of ${results.length} passed`
@@ -23,20 +28,32 @@ export function TestPanel() {
   return (
     <div className="flex flex-col gap-2 p-3 text-sm">
       <Review />
-      {failure && (
-        <p role="alert" className="rounded-md border border-fail px-2 py-1.5">
-          <span aria-hidden="true">⚠ </span>
-          {failure}
-        </p>
-      )}
-      <p aria-live="polite" className="font-medium">
-        {summary}
-      </p>
-      <ol className="flex flex-col gap-1.5">
-        {streaming.tests.map((test, index) => (
-          <TestRow key={test.id} test={test} number={index + 1} result={results?.[index]} />
-        ))}
-      </ol>
+      {/* On the blank canvas, what is sent sits beside what came back. */}
+      <div className={blank ? 'grid items-start gap-4 xl:grid-cols-2' : 'contents'}>
+        {blank && <RequestEditor />}
+        <div className={blank ? 'flex min-w-0 flex-col gap-2' : 'contents'}>
+          {failure && (
+            <p role="alert" className="rounded-md border border-fail px-2 py-1.5">
+              <span aria-hidden="true">⚠ </span>
+              {failure}
+            </p>
+          )}
+          <p aria-live="polite" className="font-medium">
+            {summary}
+          </p>
+          <ol className="flex flex-col gap-1.5">
+            {tests.map((test, index) => (
+              <TestRow
+                key={test.id}
+                test={test}
+                number={index + 1}
+                result={results?.[index]}
+                showAnswer={blank}
+              />
+            ))}
+          </ol>
+        </div>
+      </div>
     </div>
   )
 }
@@ -45,9 +62,17 @@ interface TestRowProps {
   test: ScenarioTest
   number: number
   result: TestResult | undefined
+  /** On the blank canvas, what came back is the point. */
+  showAnswer: boolean
 }
 
-function TestRow({ test, number, result }: TestRowProps) {
+/** The body of a response, short enough to sit in a row. */
+function answerText(body: unknown): string {
+  const text = typeof body === 'string' ? body : JSON.stringify(body ?? null)
+  return text.length > 300 ? `${text.slice(0, 300)}…` : text
+}
+
+function TestRow({ test, number, result, showAnswer }: TestRowProps) {
   const error = result?.run.error
 
   return (
@@ -77,6 +102,11 @@ function TestRow({ test, number, result }: TestRowProps) {
             >
               Show {error.component}, line {error.line}
             </button>
+          )}
+          {showAnswer && result.run.response && (
+            <p className="text-xs break-all">
+              Answer: {result.run.response.status} <code>{answerText(result.run.response.body)}</code>
+            </p>
           )}
           <p className="text-xs text-muted">
             Path: <code>{describePath(result.run.trace)}</code> · {result.run.timeMs} ms (estimate)

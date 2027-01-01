@@ -1,0 +1,40 @@
+import { describe, expect, it } from 'vitest'
+import { componentTypes } from '../../src/catalog/types.ts'
+import { parseRoute } from '../../src/ui/nav/route.ts'
+import { sections } from '../../src/ui/nav/sections.ts'
+
+describe('the sidebar', () => {
+  it('lists every component that can be added, once', () => {
+    const listed = sections.flatMap((section) => section.components ?? [])
+    const addable = componentTypes.filter((type) => type !== 'users')
+
+    expect([...listed].sort()).toEqual([...addable].sort())
+  })
+
+  it('has the menus in the agreed order', () => {
+    expect(sections.map((section) => section.title)).toEqual([
+      'Cloud',
+      'Databases',
+      'AI Infra',
+      'System Design',
+      'Distributed Systems',
+      'DSA',
+    ])
+  })
+})
+
+describe('the address of a screen', () => {
+  it('opens the blank canvas', () => {
+    expect(parseRoute('#/blank')).toBe('blank')
+  })
+
+  it('opens the lab it names', () => {
+    expect(parseRoute('#/lab/consistent-hashing')).toBe('consistent-hashing')
+  })
+
+  it('opens the canvas for anything else', () => {
+    for (const hash of ['', '#', '#/', '#/lab/unknown', '#/other']) {
+      expect(parseRoute(hash)).toBe('canvas')
+    }
+  })
+})

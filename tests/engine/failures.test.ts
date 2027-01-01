@@ -136,6 +136,48 @@ describe('killing a server', () => {
     ])
   })
 
+  describe('when the load balancer is too slow to notice', () => {
+    const patient = fleet({ balancer: { ...balancer, noticeS: 60 } })
+    const why = (end: string) =>
+      `The load balancer didn't notice: it takes 60 s of failed health checks, and ${end}.`
+    const said = (result: ReturnType<typeof runLoad>) =>
+      result.events.map((event) => [event.second, event.text])
+
+    it('says why, once the server is back', () => {
+      const result = app(pool(2, { fleet: patient }), [kill('app')])
+      expect(said(result)).toEqual([
+        [10, 'A server in app stopped.'],
+        [30, 'The stopped server in app is back.'],
+        [30, why('the server in app was back after 20 s')],
+      ])
+    })
+
+    it('says why at the end of a run, if the server is still down', () => {
+      const result = app(pool(2, { fleet: patient }), [kill('app', 10, 100)])
+      expect(said(result).at(-1)).toEqual([
+        39,
+        why('the run ended 30 s after the server in app stopped'),
+      ])
+    })
+
+    it('says nothing when there was no other server to send to', () => {
+      const result = app(pool(1, { fleet: patient }), [kill('app')])
+      expect(result.events.map((event) => event.text)).toEqual([
+        'A server in app stopped.',
+        'The stopped server in app is back.',
+      ])
+    })
+
+    it('says it once when several servers are lost together', () => {
+      const model = pool(4, { fleet: { ...patient, zones: 2 } })
+      const lose: Failure = { kind: 'lose-zone', target: 'a', atS: 10, forS: 20 }
+      expect(said(app(model, [lose])).filter(([second]) => second === 30)).toEqual([
+        [30, 'The stopped server in app is back.'],
+        [30, why('the server in app was back after 20 s')],
+      ])
+    })
+  })
+
   it('repeats exactly', () => {
     const once = app(pool(2, { spread: 0.5, fleet: fleet() }), [kill('app')])
     const again = app(pool(2, { spread: 0.5, fleet: fleet() }), [kill('app')])

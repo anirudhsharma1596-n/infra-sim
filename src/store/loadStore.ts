@@ -3,7 +3,7 @@ import { buildLoadInput, buildProfileJob } from '../engine/load/job.ts'
 import type { LoadInput, LoadResult } from '../engine/load/types.ts'
 import type { Project } from '../engine/project.ts'
 import { runInSandbox, TIMEOUT_MS, type SandboxResult } from '../sandbox/host.ts'
-import { streaming } from '../scenarios/streaming/index.ts'
+import { scenarioOf } from '../scenarios/index.ts'
 import { useDesignStore } from './designStore.ts'
 import { unreviewedIds, useReviewStore } from './reviewStore.ts'
 import { loadSignature } from './signature.ts'
@@ -65,19 +65,30 @@ export const useLoadStore = create<LoadState>()((set, get) => {
   async function execute() {
     const { project } = useDesignStore.getState()
     const signature = loadSignature(project)
+    const scenario = scenarioOf(project)
     stop()
     set({ running: true, failure: null })
+    /** The canvas may have changed while it ran; the results belong to the other one. */
+    const moved = () => useDesignStore.getState().project.scenarioId !== project.scenarioId
     const failed = (failure: string) =>
-      set({ running: false, latest: null, failure, ranSignature: signature })
+      set(
+        moved()
+          ? { running: false }
+          : { running: false, latest: null, failure, ranSignature: signature },
+      )
 
-    const sandbox = await runInSandbox(buildProfileJob(project, streaming))
+    if (scenario.load.requests.length === 0) {
+      return failed('There are no requests to send. Add one on the Requests tab.')
+    }
+    const sandbox = await runInSandbox(buildProfileJob(project, scenario))
     if (sandbox.kind !== 'profiled') return failed(failureText(sandbox))
-    const expected = streaming.load.requests.map((request) => request.name)
+    const expected = scenario.load.requests.map((request) => request.name)
     if (sandbox.profiles.map((profile) => profile.name).join() !== expected.join()) {
       return failed('The load test stopped: the sandbox lost some results.')
     }
     try {
-      const result = await calculate(buildLoadInput(project, streaming, sandbox.profiles))
+      const result = await calculate(buildLoadInput(project, scenario, sandbox.profiles))
+      if (moved()) return set({ running: false })
       // Show the worst second if anything failed, else the busiest one, late
       // enough for queues to have built.
       const worst = result.ticks.reduce(
@@ -85,7 +96,7 @@ export const useLoadStore = create<LoadState>()((set, get) => {
         0,
       )
       const busiest =
-        result.ticks[worst]!.errorRate > streaming.load.maxErrorRate
+        result.ticks[worst]!.errorRate > scenario.load.maxErrorRate
           ? worst
           : result.ticks.reduce(
               (best, tick) => (tick.offered >= result.ticks[best]!.offered ? tick.second : best),
@@ -142,4 +153,18 @@ export const useLoadStore = create<LoadState>()((set, get) => {
       }, PLAY_MS)
     },
   }
+})
+
+// Each canvas has its own results.
+useDesignStore.subscribe(({ project }, before) => {
+  if (project.scenarioId === before.project.scenarioId) return
+  clearInterval(timer)
+  useLoadStore.setState({
+    latest: null,
+    kept: null,
+    failure: null,
+    ranSignature: null,
+    second: 0,
+    playing: false,
+  })
 })

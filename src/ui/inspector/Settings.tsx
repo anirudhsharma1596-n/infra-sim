@@ -21,7 +21,7 @@ export function Settings({ node }: { node: ProjectNode }) {
   }
 
   const values = valuesOf(node.type, node.params.aws)
-  const { numbers } = setupOf(project, node)
+  const { numbers, warnings } = setupOf(project, node)
 
   return (
     <>
@@ -29,6 +29,11 @@ export function Settings({ node }: { node: ProjectNode }) {
         <h3 className={heading}>Settings</h3>
         {settings[node.type].map((param) => (
           <Setting key={param.key} id={node.id} param={param} values={values} />
+        ))}
+        {warnings?.map((warning) => (
+          <p key={warning} className="text-xs text-warn">
+            ▲ {warning}
+          </p>
         ))}
       </section>
       <details>

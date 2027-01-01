@@ -22,7 +22,7 @@ import { useLoadStore } from '../../store/loadStore.ts'
 import { useLoadTick } from '../useLoadTick.ts'
 import { ComponentNode, type CanvasNode } from './ComponentNode.tsx'
 import { FIT } from './fit.ts'
-import { DRAG_TYPE } from './Palette.tsx'
+import { DRAG_TYPE } from './dragType.ts'
 
 interface Size {
   width: number
@@ -34,6 +34,9 @@ const nodeTypes = { component: ComponentNode }
 const isComponentType = (value: string): value is ComponentType =>
   (componentTypes as readonly string[]).includes(value)
 
+const replicaTag = (count: unknown) =>
+  count ? `+${count} ${count === 1 ? 'replica' : 'replicas'}` : null
+
 /** A few words about how a component is set up, shown on its corner. */
 function tagFor(node: ProjectNode, network: ReturnType<typeof networkOf>): string | undefined {
   const values = valuesOf(node.type, node.params.aws)
@@ -42,9 +45,20 @@ function tagFor(node: ProjectNode, network: ReturnType<typeof networkOf>): strin
   if (node.type === 'app-server') {
     parts = [`×${values.instances}`, network?.rules.appPrivate ? 'private' : vpc]
   } else if (node.type === 'cache') {
-    parts = [values.replicas ? `+${values.replicas} replica` : null, vpc]
+    parts = [replicaTag(values.replicas), vpc]
   } else if (node.type === 'load-balancer') {
     parts = [vpc]
+  } else if (node.type === 'postgres') {
+    parts = [replicaTag(values.replicas), values.standby ? 'standby' : null, vpc]
+  } else if (node.type === 'mongodb') {
+    const shards = values.shards === 1 ? null : `${values.shards} shards`
+    parts = [shards, `${values.copies} copies`, vpc]
+  } else if (node.type === 'cassandra') {
+    parts = [`${values.nodes} nodes`, vpc]
+  } else if (node.type === 'vector-db') {
+    parts = [replicaTag(values.replicas), values.standby ? 'standby' : null, vpc]
+  } else if (node.type === 'agent' || node.type === 'tool') {
+    parts = [`${values.memoryMb} MB`]
   }
   return parts.filter(Boolean).join(' · ') || undefined
 }

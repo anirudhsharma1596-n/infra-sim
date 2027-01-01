@@ -1,6 +1,17 @@
 import type { Fact } from '../catalog/facts/types.ts'
 
-/** Where a number came from: AWS's page and the date it was read, or "estimate". */
+/** Who wrote each page a number can come from, by the start of its address. */
+const publishers: Record<string, string> = {
+  'https://www.mongodb.com/': 'MongoDB',
+  'https://cassandra.apache.org/': 'Apache Cassandra',
+  'https://docs.opensearch.org/': 'OpenSearch',
+  'https://github.com/pgvector/': 'pgvector',
+}
+
+const publisher = (source: string) =>
+  Object.entries(publishers).find(([start]) => source.startsWith(start))?.[1] ?? 'AWS'
+
+/** Where a number came from: the official page and the date it was read, or "estimate". */
 export function Source({
   source,
   estimate,
@@ -14,7 +25,7 @@ export function Source({
       target="_blank"
       rel="noreferrer"
     >
-      AWS
+      {publisher(source)}
     </a>
   )
   return (
