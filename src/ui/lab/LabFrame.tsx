@@ -1,11 +1,12 @@
 // What every lab screen shares: the explanation on the left, and the code, its
 // Run button and the tests on the right.
+import { IconPlayerPlayFilled } from '@tabler/icons-react'
 import { useEffect, type ReactNode } from 'react'
 import type { LabId } from '../../engine/labs/index.ts'
 import { useLabSlot, useLabStore } from '../../store/labStore.ts'
 import { useLanguageStore } from '../../store/languageStore.ts'
 import { pythonName } from '../codeNames.ts'
-import { button } from '../dock/styles.ts'
+import { run as runButton } from '../buttons.ts'
 import { PlainEditor } from '../editor/PlainEditor.tsx'
 import { LanguageSelect } from '../LanguageSelect.tsx'
 
@@ -106,11 +107,12 @@ export function LabFrame({ id, title, signature, children }: Props) {
           <LanguageSelect value={language} onChange={useLanguageStore.getState().prefer} />
           <button
             type="button"
-            className={`${button} border-ink font-semibold`}
+            className={runButton}
             disabled={running || code === null}
             onClick={() => void run(id, language)}
           >
-            ▶ Run
+            <IconPlayerPlayFilled size={14} aria-hidden="true" />
+            Run
           </button>
         </div>
         <div className="h-72 lg:h-auto lg:min-h-0 lg:flex-1">

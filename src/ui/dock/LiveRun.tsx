@@ -1,5 +1,10 @@
 // A load run as it plays: what it is doing now, what can be changed, and the
 // charts up to this second. Nothing from later seconds is shown.
+import {
+  IconPlayerPauseFilled,
+  IconPlayerPlayFilled,
+  IconPlayerStopFilled,
+} from '@tabler/icons-react'
 import { useDeferredValue, useEffect, useMemo, useState } from 'react'
 import { networkOf } from '../../catalog/setup.ts'
 import { displayName } from '../../engine/design.ts'
@@ -7,9 +12,10 @@ import { soFar } from '../../engine/load/soFar.ts'
 import { MAX_RPS, type Failure } from '../../engine/project.ts'
 import { useDesignStore } from '../../store/designStore.ts'
 import { SPEEDS, useLoadStore, type LiveRun as Run, type Speed } from '../../store/loadStore.ts'
+import { danger, good, live as liveButton } from '../buttons.ts'
 import { count, percent, time } from '../format.ts'
 import { LoadCharts } from './LoadCharts.tsx'
-import { button } from './styles.ts'
+import { Verdict } from './Verdict.tsx'
 
 const heading = 'text-xs font-semibold tracking-wide text-muted uppercase'
 const cell = 'border-b border-line px-2 py-1'
@@ -47,11 +53,17 @@ export function LiveRun({ live }: { live: Run }) {
     <div className="flex flex-col gap-3" data-testid="live-run">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
         <div className="flex gap-2">
-          <button type="button" className={`${button} border-ink font-semibold`} onClick={togglePlay}>
-            {playing ? '❚❚ Pause' : '▶ Resume'}
+          <button type="button" className={liveButton} onClick={togglePlay}>
+            {playing ? (
+              <IconPlayerPauseFilled size={14} aria-hidden="true" />
+            ) : (
+              <IconPlayerPlayFilled size={14} aria-hidden="true" />
+            )}
+            {playing ? 'Pause' : 'Resume'}
           </button>
-          <button type="button" className={button} onClick={() => void stopLive()}>
-            ■ Stop
+          <button type="button" className={danger} onClick={() => void stopLive()}>
+            <IconPlayerStopFilled size={14} aria-hidden="true" />
+            Stop
           </button>
         </div>
         <span className="font-semibold tabular-nums">
@@ -79,7 +91,7 @@ export function LiveRun({ live }: { live: Run }) {
           <button
             key={zone}
             type="button"
-            className={button}
+            className={danger}
             disabled={live.failures.some(
               (failure) =>
                 failure.kind === 'lose-zone' && failure.target === zone && active(failure),
@@ -98,9 +110,7 @@ export function LiveRun({ live }: { live: Run }) {
       {!playing && waiting && <p className="font-medium">Press Resume to see your change.</p>}
       <Broken live={live} second={second} />
 
-      <p aria-live="polite" className="font-medium">
-        {status}
-      </p>
+      <Verdict tone={missed.length ? 'fail' : piled.length ? 'warn' : 'pass'}>{status}</Verdict>
       <div className="w-full overflow-x-auto">
         <table className="w-full text-left tabular-nums" data-testid="right-now">
           <caption className="sr-only">Each kind of request in this second</caption>
@@ -224,7 +234,7 @@ function Broken({ live, second }: { live: Run; second: number }) {
           </span>
           <button
             type="button"
-            className={button}
+            className={good}
             aria-label={`Fix: ${describe(failure)}`}
             onClick={() => useLoadStore.getState().fix(index)}
           >

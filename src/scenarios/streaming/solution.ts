@@ -1,5 +1,4 @@
-// A working answer, used to check that the seven tests can all pass. The app
-// itself doesn't show it.
+// A working answer that earns all three stars. Show solution shows it.
 import type { ComponentType } from '../../catalog/types.ts'
 import type { Project } from '../../engine/project.ts'
 import { streaming } from './index.ts'
@@ -93,9 +92,9 @@ export const solutionPython: Partial<Record<ComponentType, string>> = {
 `,
 }
 
-/** The settings the example changes: two zones, a spare cache and private servers. */
+/** The settings the example changes: two zones with spare servers, a spare cache and private servers. */
 const solutionSettings: Partial<Record<ComponentType, Record<string, unknown>>> = {
-  'app-server': { zones: '2' },
+  'app-server': { instances: 4, zones: '2' },
   cache: { replicas: 1, zones: '2' },
   'virtual-network': { appSubnet: 'private', nat: 'per-zone', endpoints: true },
 }

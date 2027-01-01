@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
+import { open } from './open.ts'
 
 const nodes = (page: Page) => page.locator('.react-flow__node')
 const chat = (page: Page) => page.getByTestId('chat')
@@ -22,9 +23,7 @@ test.beforeEach(async ({ page }) => {
   page.on('console', (message) => {
     if (['error', 'warning'].includes(message.type())) problems.push(message.text())
   })
-  await page.goto('/')
-  await expect(nodes(page)).toHaveCount(1)
-  await page.getByRole('link', { name: 'Chatbot forgets', exact: true }).click()
+  await page.goto('/#/chatbot')
   await expect(nodes(page)).toHaveCount(4)
 })
 
@@ -36,11 +35,11 @@ test('the chatbot starts by forgetting', async ({ page }) => {
   await say(page, 'What is my name?')
   await expect(replies(page).last()).toContainText('I don’t know your name')
 
-  await button(page, '▶ Run tests').click()
+  await button(page, 'Run tests').click()
   await expect(page.getByText('2 of 5 passed')).toBeVisible()
 
   // Another canvas has no chat.
-  await page.getByRole('link', { name: 'URL shortener', exact: true }).click()
+  await open(page, 'URL shortener')
   await expect(button(page, 'Chat')).toHaveCount(0)
 })
 
@@ -49,7 +48,7 @@ test('with the worked answer it remembers, even after a restart', async ({ page 
   await page
     .getByLabel('Project file to import')
     .setInputFiles('examples/chatbot-solution.json')
-  await expect(nodes(page)).toHaveCount(5)
+  await expect(nodes(page)).toHaveCount(6)
   await page.getByRole('button', { name: 'Dismiss message' }).click()
   await expect(page.getByText('Your design changed, so the chat starts again.')).toBeVisible()
   await expect(replies(page)).toHaveCount(0)
@@ -65,11 +64,11 @@ test('with the worked answer it remembers, even after a restart', async ({ page 
   await expect(replies(page).last()).toContainText('Your name is Sam.')
   await expect(replies(page).last()).toContainText('tokens (estimate)')
 
-  await button(page, '▶ Run tests').click()
+  await button(page, 'Run tests').click()
   await expect(page.getByText('5 of 5 passed')).toBeVisible()
 
   await button(page, 'Load').click()
-  await button(page, '▶ Run load test').click()
+  await button(page, 'Run load test').click()
   await expect(page.getByText('✓ Meets every target')).toBeVisible()
   await expect(page.getByTestId('tokens')).toContainText('ai is sent about')
 })

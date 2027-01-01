@@ -1,6 +1,21 @@
+import {
+  IconBulb,
+  IconChecklist,
+  IconChevronDown,
+  IconChevronUp,
+  IconCode,
+  IconGauge,
+  IconMessageCircle,
+  IconPlayerPlayFilled,
+} from '@tabler/icons-react'
+import { useRef } from 'react'
 import { useDesignStore } from '../../store/designStore.ts'
 import { useDockStore } from '../../store/dockStore.ts'
+import { useLayoutStore } from '../../store/layoutStore.ts'
 import { useRunStore } from '../../store/runStore.ts'
+import { iconButton, run } from '../buttons.ts'
+import { Resizer } from '../Resizer.tsx'
+import { Tab } from '../Tab.tsx'
 import { ChatPanel } from './ChatPanel.tsx'
 import { CoachPanel } from './CoachPanel.tsx'
 import { CodePanel } from './CodePanel.tsx'
@@ -10,14 +25,22 @@ import { TestPanel } from './TestPanel.tsx'
 /** On the blank canvas the tests are the requests the learner writes. */
 const tabsFor = (scenarioId: string) => [
   // The chatbot is there to be talked to.
-  ...(scenarioId === 'chatbot' ? [{ id: 'chat' as const, label: 'Chat' }] : []),
-  { id: 'code' as const, label: 'Code' },
-  { id: 'tests' as const, label: scenarioId === 'blank' ? 'Requests' : 'Tests' },
-  { id: 'load' as const, label: 'Load' },
-  { id: 'coach' as const, label: 'Coach' },
+  ...(scenarioId === 'chatbot'
+    ? [{ id: 'chat' as const, label: 'Chat', Icon: IconMessageCircle }]
+    : []),
+  { id: 'code' as const, label: 'Code', Icon: IconCode },
+  {
+    id: 'tests' as const,
+    label: scenarioId === 'blank' ? 'Requests' : 'Tests',
+    Icon: IconChecklist,
+  },
+  { id: 'load' as const, label: 'Load', Icon: IconGauge },
+  { id: 'coach' as const, label: 'Coach', Icon: IconBulb },
 ]
 
-const button = 'cursor-pointer rounded-md border px-2.5 py-1 text-sm hover:bg-page'
+/** The least height of the open panel, and what it leaves of the canvas. */
+const LOWEST = 160
+const CANVAS = 120
 
 export function Dock() {
   const tab = useDockStore((state) => state.tab)
@@ -26,44 +49,70 @@ export function Dock() {
   const scenarioId = useDesignStore((state) => state.project.scenarioId)
   const blank = scenarioId === 'blank'
   const { show, toggle, openTests } = useDockStore.getState()
+  const Chevron = open ? IconChevronDown : IconChevronUp
+  const section = useRef<HTMLElement>(null)
+  const height = useLayoutStore((state) => state.dockHeight)
+  // Charts, chats and findings need more room than code, until a height is chosen.
+  const usual = tab === 'code' || tab === 'tests' ? 'h-[45%]' : 'h-[60%]'
 
   return (
     <section
+      ref={section}
       aria-label="Code and tests"
-      // Charts, chats and findings need more room than code.
-      className={`flex shrink-0 flex-col border-t border-line bg-surface ${
-        open ? `min-h-56 ${tab === 'code' || tab === 'tests' ? 'h-[45%]' : 'h-[60%]'}` : ''
+      style={open && height ? { height: `min(${height}px, calc(100% - ${CANVAS}px))` } : {}}
+      className={`relative flex shrink-0 flex-col border-t border-line bg-surface ${
+        open ? `min-h-40 ${height ? '' : usual}` : ''
       }`}
     >
-      <div className="flex flex-wrap items-center gap-1.5 border-b border-line px-2 py-1">
-        {tabsFor(scenarioId).map(({ id, label }) => (
-          <button
+      {open && (
+        <Resizer
+          edge="top"
+          label="Height of the bottom panel"
+          panel={section}
+          min={LOWEST}
+          max={() => Math.max(LOWEST, section.current!.parentElement!.clientHeight - CANVAS)}
+          onResize={(dockHeight) => useLayoutStore.getState().resize({ dockHeight })}
+        />
+      )}
+      <div className="flex flex-wrap items-end gap-1 border-b border-line px-2 pt-1">
+        {tabsFor(scenarioId).map(({ id, label, Icon }) => (
+          <Tab
             key={id}
-            type="button"
-            aria-pressed={open && tab === id}
-            className={`${button} ${open && tab === id ? 'border-ink font-semibold' : 'border-transparent'}`}
+            tone={id}
+            icon={<Icon size={17} />}
+            selected={open && tab === id}
             onClick={() => {
               show(id)
               if (!open) toggle()
             }}
           >
             {label}
-          </button>
+          </Tab>
         ))}
-        <button
-          type="button"
-          className={`${button} ml-auto border-ink font-semibold whitespace-nowrap disabled:opacity-40`}
-          disabled={running}
-          onClick={() => {
-            openTests()
-            void useRunStore.getState().run()
-          }}
-        >
-          {running ? 'Running…' : blank ? '▶ Run requests' : '▶ Run tests'}
-        </button>
-        <button type="button" className={`${button} border-line`} aria-expanded={open} onClick={toggle}>
-          {open ? 'Hide' : 'Show'}
-        </button>
+        <div className="ml-auto flex items-center gap-1.5 pb-1">
+          <button
+            type="button"
+            className={`${run} text-sm`}
+            disabled={running}
+            onClick={() => {
+              openTests()
+              void useRunStore.getState().run()
+            }}
+          >
+            <IconPlayerPlayFilled size={14} aria-hidden="true" />
+            {running ? 'Running…' : blank ? 'Run requests' : 'Run tests'}
+          </button>
+          <button
+            type="button"
+            className={iconButton}
+            aria-label={open ? 'Hide' : 'Show'}
+            title={open ? 'Hide this panel' : 'Show this panel'}
+            aria-expanded={open}
+            onClick={toggle}
+          >
+            <Chevron size={18} aria-hidden="true" />
+          </button>
+        </div>
       </div>
       {/* Positioned, so hidden captions scroll in here and don't stretch the page. */}
       {open && (

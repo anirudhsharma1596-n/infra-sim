@@ -7,7 +7,7 @@ import { useRunStore, type TestResult } from '../../store/runStore.ts'
 import { designSignature } from '../../store/signature.ts'
 import { RequestEditor } from './RequestEditor.tsx'
 import { Review } from './Review.tsx'
-import { button } from './styles.ts'
+import { button } from '../buttons.ts'
 
 export function TestPanel() {
   const { running, results, failure, ranSignature } = useRunStore()

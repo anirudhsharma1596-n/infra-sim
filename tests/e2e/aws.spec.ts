@@ -1,4 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
+import { asFile, twoServerProject } from './twoServers.ts'
+import { openTraffic } from './open.ts'
 
 // Settings, failures and cost. The first three tests are the acceptance checks
 // for this milestone.
@@ -10,18 +12,19 @@ const details = (page: Page) => page.getByRole('complementary')
 const settings = (page: Page) => details(page).getByRole('region', { name: 'Settings' })
 
 async function runLoad(page: Page) {
-  await page.getByRole('button', { name: '▶ Run load test' }).click()
+  await page.getByRole('button', { name: 'Run load test' }).click()
   await expect(page.getByText('Running…')).toHaveCount(0)
 }
 
-/** The reference solution, imported and approved, with the load tab open. */
+/** The two-server solution, imported and approved, with the load tab open. */
 async function openSolution(page: Page) {
-  await page.getByLabel('Project file to import').setInputFiles('examples/streaming-solution.json')
+  await page.getByLabel('Project file to import').setInputFiles(asFile(twoServerProject()))
   await page.getByRole('button', { name: 'Dismiss message' }).click()
   await tab(page, 'Load')
-  await page.getByRole('button', { name: '▶ Run load test' }).click()
+  await page.getByRole('button', { name: 'Run load test' }).click()
   await page.getByRole('alertdialog').getByRole('button', { name: 'Run it' }).click()
   await expect(results(page)).toBeVisible()
+  await openTraffic(page)
 }
 
 async function setNumber(page: Page, label: string, value: string) {
@@ -38,7 +41,7 @@ test.beforeEach(async ({ page }) => {
   page.on('console', (message) => {
     if (['error', 'warning'].includes(message.type())) problems.push(message.text())
   })
-  await page.goto('/')
+  await page.goto('/#/streaming')
   await expect(nodes(page)).toHaveCount(1)
 })
 

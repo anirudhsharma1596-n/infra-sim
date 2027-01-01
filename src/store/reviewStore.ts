@@ -3,11 +3,14 @@ import { create } from 'zustand'
 import { useDesignStore } from './designStore.ts'
 import { designSignature } from './signature.ts'
 
+/** Where a run was asked for, which is where the question is shown. */
+export type Asker = 'dock' | 'details'
+
 interface ReviewState {
   /** Imported code waiting for the learner's yes, and what to do once given. */
-  pending: { ids: string[]; signature: string; action: () => Promise<void> } | null
+  pending: { ids: string[]; signature: string; action: () => Promise<void>; at: Asker } | null
   /** Runs the action now, or first asks about code from a file. */
-  guard: (action: () => Promise<void>) => Promise<void>
+  guard: (action: () => Promise<void>, at?: Asker) => Promise<void>
   approve: () => Promise<void>
   dismiss: () => void
 }
@@ -21,14 +24,14 @@ export const unreviewedIds = () =>
 export const useReviewStore = create<ReviewState>()((set, get) => ({
   pending: null,
 
-  guard: async (action) => {
+  guard: async (action, at = 'dock') => {
     const ids = unreviewedIds()
     if (ids.length === 0) {
       set({ pending: null })
       return action()
     }
     const signature = designSignature(useDesignStore.getState().project)
-    set({ pending: { ids, signature, action } })
+    set({ pending: { ids, signature, action, at } })
   },
 
   approve: async () => {
@@ -38,7 +41,7 @@ export const useReviewStore = create<ReviewState>()((set, get) => ({
     // Approve only what was listed. If the design changed meanwhile, ask again.
     if (pending.signature === designSignature(design.project)) design.markReviewed()
     set({ pending: null })
-    await get().guard(pending.action)
+    await get().guard(pending.action, pending.at)
   },
 
   dismiss: () => set({ pending: null }),

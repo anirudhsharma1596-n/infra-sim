@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
+import { open } from './open.ts'
 
 const nodes = (page: Page) => page.locator('.react-flow__node')
 const node = (page: Page, id: string) => page.locator(`.react-flow__node[data-id="${id}"]`)
@@ -6,11 +7,10 @@ const details = (page: Page) => page.getByRole('complementary')
 const settings = (page: Page) => details(page).getByRole('region', { name: 'Settings' })
 const results = (page: Page) => page.getByTestId('load-results')
 const tab = (page: Page, name: string) => page.getByRole('button', { name, exact: true }).click()
-const open = (page: Page, name: string) => page.getByRole('link', { name, exact: true }).click()
 const add = (page: Page, name: string) => page.getByRole('button', { name: `Add ${name}` }).click()
 
 async function runLoad(page: Page) {
-  await page.getByRole('button', { name: '▶ Run load test' }).click()
+  await page.getByRole('button', { name: 'Run load test' }).click()
   await expect(page.getByText('Running…')).toHaveCount(0)
 }
 
@@ -19,7 +19,7 @@ async function openAnswer(page: Page, file: string, boxes: number) {
   await page.getByLabel('Project file to import').setInputFiles(`examples/${file}`)
   await expect(nodes(page)).toHaveCount(boxes)
   await page.getByRole('button', { name: 'Dismiss message' }).click()
-  await page.getByRole('button', { name: '▶ Run tests' }).click()
+  await page.getByRole('button', { name: 'Run tests' }).click()
   await page.getByRole('alertdialog').getByRole('button', { name: 'Run it' }).click()
 }
 
@@ -44,7 +44,7 @@ test.beforeEach(async ({ page }) => {
   page.on('console', (message) => {
     if (['error', 'warning'].includes(message.type())) problems.push(message.text())
   })
-  await page.goto('/')
+  await page.goto('/#/streaming')
   await expect(nodes(page)).toHaveCount(1)
 })
 

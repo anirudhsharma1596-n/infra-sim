@@ -42,6 +42,7 @@ export const streaming: Scenario = {
   data,
   starterCode,
   python: { starterCode: pythonStarterCode },
+  budgetUsd: 65_000,
   load,
   notes: {
     database: "It holds 'catalog', 'popular' and 'history:<name>'.",

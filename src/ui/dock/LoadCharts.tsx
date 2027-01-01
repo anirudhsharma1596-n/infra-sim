@@ -4,7 +4,7 @@ import type { SoFar } from '../../engine/load/soFar.ts'
 import { useDesignStore } from '../../store/designStore.ts'
 import { TimeChart } from '../charts/TimeChart.tsx'
 import { count, percent, time } from '../format.ts'
-import { button } from './styles.ts'
+import { button } from '../buttons.ts'
 
 const percentage = (value: number) => `${Math.round(value * 10) / 10}%`
 const heading = 'text-xs font-semibold tracking-wide text-muted uppercase'

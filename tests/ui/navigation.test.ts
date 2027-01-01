@@ -3,11 +3,11 @@ import { componentTypes } from '../../src/catalog/types.ts'
 import { labIds } from '../../src/engine/labs/index.ts'
 import { scenarioIds } from '../../src/scenarios/index.ts'
 import { canvasRoute, hrefOf, parseRoute } from '../../src/ui/nav/route.ts'
-import { groupOf, sections } from '../../src/ui/nav/sections.ts'
+import { catalogue, groupOf, sections } from '../../src/ui/nav/sections.ts'
 
-describe('the sidebar', () => {
+describe('the boxes beside the canvas', () => {
   it('lists every component that can be added, once', () => {
-    const listed = sections.flatMap((section) => section.components ?? [])
+    const listed = sections.flatMap((section) => section.components)
     const addable = componentTypes.filter((type) => type !== 'users')
 
     expect([...listed].sort()).toEqual([...addable].sort())
@@ -25,43 +25,44 @@ describe('the sidebar', () => {
   })
 
   it('has the menus in the agreed order', () => {
-    expect(sections.map((section) => section.title)).toEqual([
-      'Cloud',
-      'Databases',
-      'AI Infra',
-      'System Design',
-      'Distributed Systems',
+    expect(sections.map((section) => section.title)).toEqual(['Cloud', 'Databases', 'AI Infra'])
+  })
+})
+
+describe('the Problems page', () => {
+  it('lists every challenge and lab, once', () => {
+    const listed = catalogue.flatMap((group) => group.problems.map((problem) => problem.route))
+
+    expect([...listed].sort()).toEqual([...scenarioIds, ...labIds].sort())
+  })
+
+  it('groups them in this order', () => {
+    expect(catalogue.map((group) => group.title)).toEqual([
+      'System design',
+      'AI',
+      'Distributed systems',
       'DSA',
     ])
   })
 })
 
 describe('the address of a screen', () => {
-  it('opens the blank canvas', () => {
-    expect(parseRoute('#/blank')).toBe('blank')
-  })
-
   it('opens the lab it names', () => {
     for (const id of labIds) expect(parseRoute(`#/lab/${id}`)).toBe(id)
   })
 
   it('opens each challenge’s canvas', () => {
-    for (const id of scenarioIds) expect(parseRoute(hrefOf(canvasRoute(id)))).toBe(canvasRoute(id))
-    expect(canvasRoute('shop')).toBe('shop')
-    expect(canvasRoute('streaming')).toBe('canvas')
+    for (const id of scenarioIds) {
+      expect(canvasRoute(id)).toBe(id)
+      expect(parseRoute(hrefOf(canvasRoute(id)))).toBe(id)
+    }
+    expect(hrefOf('streaming')).toBe('#/streaming')
+    expect(hrefOf('blank')).toBe('#/blank')
   })
 
-  it('has a way to every lab and challenge from the sidebar', () => {
-    const listed = sections
-      .flatMap((section) => [...(section.problems ?? []), ...(section.screens ?? [])])
-      .map((item) => item.route)
-
-    expect([...listed].sort()).toEqual([...scenarioIds.map(canvasRoute), ...labIds].sort())
-  })
-
-  it('opens the canvas for anything else', () => {
+  it('opens the Problems page at the start, and for anything else', () => {
     for (const hash of ['', '#', '#/', '#/lab/unknown', '#/other']) {
-      expect(parseRoute(hash)).toBe('canvas')
+      expect(parseRoute(hash)).toBe('problems')
     }
   })
 })

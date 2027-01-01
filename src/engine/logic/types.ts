@@ -112,6 +112,8 @@ export interface Scenario {
   python: Pick<Scenario, 'starterCode' | 'consumerCode'>
   /** What the requests are, for the description. Text in `backticks` is code. */
   requestNotes?: string[]
+  /** The most it may cost a month for the third star. No stars without one. */
+  budgetUsd?: number
   load: ScenarioLoad
   /** What the learner should know about each component in this scenario. */
   notes: Partial<Record<ComponentType, string>>

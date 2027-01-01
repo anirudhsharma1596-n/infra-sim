@@ -1,4 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
+import { asFile, twoServerProject } from './twoServers.ts'
+import { openTraffic } from './open.ts'
 
 const nodes = (page: Page) => page.locator('.react-flow__node')
 const node = (page: Page, id: string) => page.locator(`.react-flow__node[data-id="${id}"]`)
@@ -7,19 +9,18 @@ const results = (page: Page) => page.getByTestId('load-results')
 const rate = (page: Page) => page.getByLabel('Requests per second (peak)')
 
 async function runLoad(page: Page) {
-  await page.getByRole('button', { name: '▶ Run load test' }).click()
+  await page.getByRole('button', { name: 'Run load test' }).click()
 }
 
-/** The reference solution, imported and approved, with the load tab open. */
+/** The two-server solution, imported and approved, with the load tab open. */
 async function openSolution(page: Page) {
-  await page
-    .getByLabel('Project file to import')
-    .setInputFiles('examples/streaming-solution.json')
+  await page.getByLabel('Project file to import').setInputFiles(asFile(twoServerProject()))
   await page.getByRole('button', { name: 'Dismiss message' }).click()
   await tab(page, 'Load')
   await runLoad(page)
   await page.getByRole('alertdialog').getByRole('button', { name: 'Run it' }).click()
   await expect(results(page)).toBeVisible()
+  await openTraffic(page)
 }
 
 let problems: string[]
@@ -30,7 +31,7 @@ test.beforeEach(async ({ page }) => {
   page.on('console', (message) => {
     if (['error', 'warning'].includes(message.type())) problems.push(message.text())
   })
-  await page.goto('/')
+  await page.goto('/#/streaming')
   await expect(nodes(page)).toHaveCount(1)
 })
 
@@ -61,9 +62,9 @@ test('the reference solution meets every target, shown on charts and canvas', as
   const slider = page.getByRole('slider')
   await slider.fill('10')
   await expect(page.getByText('Canvas shows second 10')).toBeVisible()
-  await page.getByRole('button', { name: '▶ Play' }).click()
+  await page.getByRole('button', { name: 'Play' }).click()
   await expect.poll(async () => Number(await slider.inputValue())).toBeGreaterThan(12)
-  await page.getByRole('button', { name: '❚❚ Pause' }).click()
+  await page.getByRole('button', { name: 'Pause' }).click()
 })
 
 test('more traffic overloads the app server, and two runs can be compared', async ({ page }) => {

@@ -1,4 +1,6 @@
+import { IconMoon, IconSun } from '@tabler/icons-react'
 import { useEffect, useState } from 'react'
+import { iconButton } from '../buttons.ts'
 import { saveTheme, savedTheme, type Theme } from './theme.ts'
 
 export function ThemeToggle() {
@@ -23,6 +25,8 @@ export function ThemeToggle() {
 
   const next: Theme = theme === 'dark' ? 'light' : 'dark'
 
+  const Picture = next === 'dark' ? IconMoon : IconSun
+
   return (
     <button
       type="button"
@@ -31,10 +35,10 @@ export function ThemeToggle() {
         setTheme(next)
       }}
       aria-label={`Switch to ${next} theme`}
-      className="flex cursor-pointer items-center gap-2 rounded-md border border-line px-3 py-1.5 text-sm hover:bg-page focus-visible:outline-2 focus-visible:outline-offset-2"
+      title={`Switch to ${next} theme`}
+      className={iconButton}
     >
-      <span aria-hidden="true">{next === 'dark' ? '☾' : '☀'}</span>
-      {next === 'dark' ? 'Dark' : 'Light'}
+      <Picture size={19} aria-hidden="true" />
     </button>
   )
 }

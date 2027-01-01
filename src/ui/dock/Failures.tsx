@@ -5,7 +5,7 @@ import { failureKinds, type Failure, type FailureKind, type Project } from '../.
 import { useDesignStore } from '../../store/designStore.ts'
 import { failureTypes, targets } from '../failureTypes.ts'
 import { NumberField } from '../NumberField.tsx'
-import { button } from './styles.ts'
+import { button, danger } from '../buttons.ts'
 
 const select = 'rounded-md border border-line bg-surface px-2 py-1 text-sm text-ink'
 
@@ -115,7 +115,7 @@ export function Failures() {
             )}
             <button
               type="button"
-              className={button}
+              className={danger}
               aria-label={`Remove failure ${index + 1}`}
               onClick={() => setFailures(failures.filter((_, i) => i !== index))}
             >

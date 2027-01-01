@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
+import { asFile, twoServerProject } from './twoServers.ts'
 
 const node = (page: Page, id: string) => page.locator(`.react-flow__node[data-id="${id}"]`)
 const tab = (page: Page, name: string) => page.getByRole('button', { name, exact: true }).click()
@@ -10,12 +11,12 @@ const inspector = (page: Page) => page.getByRole('region', { name: 'Change it no
 const second = async (page: Page) =>
   Number((await live(page).getByText(/^Second \d+ of 600$/).textContent())!.split(' ')[1])
 
-/** The reference solution, imported and approved, with a live run playing. */
+/** The two-server solution, imported and approved, with a live run playing. */
 async function startLive(page: Page) {
-  await page.getByLabel('Project file to import').setInputFiles('examples/streaming-solution.json')
+  await page.getByLabel('Project file to import').setInputFiles(asFile(twoServerProject()))
   await page.getByRole('button', { name: 'Dismiss message' }).click()
   await tab(page, 'Load')
-  await button(page, '● Start live run').click()
+  await button(page, 'Start live run').click()
   await page.getByRole('alertdialog').getByRole('button', { name: 'Run it' }).click()
   await expect(live(page)).toBeVisible()
 }
@@ -28,7 +29,7 @@ test.beforeEach(async ({ page }) => {
   page.on('console', (message) => {
     if (['error', 'warning'].includes(message.type())) problems.push(message.text())
   })
-  await page.goto('/')
+  await page.goto('/#/streaming')
   await expect(page.locator('.react-flow__node')).toHaveCount(1)
   await startLive(page)
 })
@@ -70,7 +71,7 @@ test('something broken on the way can be fixed, and stopping keeps the results',
   await expect(page.getByTestId('broken')).toHaveCount(0)
   await expect(events(page)).toContainText('The stopped server in App server is back.')
 
-  await button(page, '■ Stop').click()
+  await button(page, 'Stop').click()
   await expect(live(page)).toHaveCount(0)
   await expect(page.getByText('These are the results of your live run')).toBeVisible()
   await expect(events(page)).toContainText('A server in App server stopped.')
@@ -78,7 +79,7 @@ test('something broken on the way can be fixed, and stopping keeps the results',
 })
 
 test('a paused run stays put until it is resumed', async ({ page }) => {
-  await button(page, '❚❚ Pause').click()
+  await button(page, 'Pause').click()
   const at = await second(page)
 
   await button(page, 'Lose zone a').click()
@@ -87,14 +88,14 @@ test('a paused run stays put until it is resumed', async ({ page }) => {
   await expect(events(page)).toHaveCount(0)
   expect(await second(page)).toBe(at)
 
-  await button(page, '▶ Resume').click()
+  await button(page, 'Resume').click()
   await expect(events(page)).toContainText(`Second ${at + 1}: Zone a failed.`)
 })
 
 test('leaving the tab pauses it, and changing the design ends it', async ({ page }) => {
   await tab(page, 'Code')
   await tab(page, 'Load')
-  await expect(button(page, '▶ Resume')).toBeVisible()
+  await expect(button(page, 'Resume')).toBeVisible()
 
   await node(page, 'app').click()
   const instances = page.getByRole('complementary').getByLabel('Instances', { exact: true })

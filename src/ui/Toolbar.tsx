@@ -1,13 +1,13 @@
+import { IconArrowBackUp, IconArrowForwardUp } from '@tabler/icons-react'
 import { useReactFlow } from '@xyflow/react'
 import { useEffect, useRef } from 'react'
 import { isScenarioId } from '../scenarios/index.ts'
 import { useDesignStore } from '../store/designStore.ts'
 import { exportProject, readProjectFile } from '../store/files.ts'
+import { iconButton } from './buttons.ts'
 import { FIT } from './canvas/fit.ts'
+import { MoreMenu } from './MoreMenu.tsx'
 import { canvasRoute, goTo } from './nav/route.ts'
-
-const button =
-  'cursor-pointer rounded-md border border-line px-3 py-1.5 text-sm hover:bg-page disabled:cursor-default disabled:opacity-40'
 
 const saveLabels = { saved: 'Saved', saving: 'Saving…', off: 'Not saved' }
 
@@ -58,36 +58,34 @@ export function Toolbar() {
   }
 
   return (
-    <div className="flex items-center gap-2">
+    <div className="flex items-center gap-1">
       <span role="status" className="mr-1 text-xs text-muted">
         {saveLabels[saveState]}
       </span>
       <button
         type="button"
-        className={button}
+        className={iconButton}
+        aria-label="Undo"
+        title="Undo (Ctrl or ⌘ Z)"
         disabled={!canUndo}
         onClick={() => useDesignStore.getState().undo()}
       >
-        Undo
+        <IconArrowBackUp size={19} aria-hidden="true" />
       </button>
       <button
         type="button"
-        className={button}
+        className={iconButton}
+        aria-label="Redo"
+        title="Redo (Ctrl or ⌘ Shift Z)"
         disabled={!canRedo}
         onClick={() => useDesignStore.getState().redo()}
       >
-        Redo
+        <IconArrowForwardUp size={19} aria-hidden="true" />
       </button>
-      <button type="button" className={button} onClick={() => fileInput.current?.click()}>
-        Import
-      </button>
-      <button
-        type="button"
-        className={button}
-        onClick={() => exportProject(useDesignStore.getState().project)}
-      >
-        Export
-      </button>
+      <MoreMenu
+        onImport={() => fileInput.current?.click()}
+        onExport={() => exportProject(useDesignStore.getState().project)}
+      />
       <input
         ref={fileInput}
         type="file"

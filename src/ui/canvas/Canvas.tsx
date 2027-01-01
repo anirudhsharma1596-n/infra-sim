@@ -4,14 +4,15 @@ import {
   MarkerType,
   ReactFlow,
   useReactFlow,
+  useViewportStore,
   type Edge,
   type EdgeChangeset,
   type NodeChangeset,
   type OnConnectEnd,
 } from '@xyflow/react'
-import { useCallback, useEffect, useMemo, useState, type DragEvent } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from 'react'
 import { components } from '../../catalog/index.ts'
-import { valuesOf } from '../../catalog/settings.ts'
+import { hasOwnPolicy, valuesOf } from '../../catalog/settings.ts'
 import { networkOf } from '../../catalog/setup.ts'
 import { componentTypes, type ComponentType } from '../../catalog/types.ts'
 import { displayName, NODE_HEIGHT, NODE_WIDTH } from '../../engine/design.ts'
@@ -19,6 +20,7 @@ import type { ProjectNode } from '../../engine/project.ts'
 import { edgeId, useDesignStore } from '../../store/designStore.ts'
 import { useDockStore } from '../../store/dockStore.ts'
 import { useLoadStore } from '../../store/loadStore.ts'
+import { usePanelStore } from '../../store/panelStore.ts'
 import { useLoadTick } from '../useLoadTick.ts'
 import { ComponentNode, type CanvasNode } from './ComponentNode.tsx'
 import { FIT } from './fit.ts'
@@ -65,7 +67,27 @@ function tagFor(node: ProjectNode, network: ReturnType<typeof networkOf>): strin
   return parts.filter(Boolean).join(' · ') || undefined
 }
 
-/** Picking a component with code shows that code. */
+/** Keeps what is in the middle in the middle when a panel is opened or resized. */
+function useKeepCentre() {
+  const width = useViewportStore((state) => state.width)
+  const height = useViewportStore((state) => state.height)
+  const { getViewport, setViewport } = useReactFlow()
+  const last = useRef({ width, height })
+
+  useEffect(() => {
+    const before = last.current
+    last.current = { width, height }
+    if (!before.width || !before.height || !width || !height) return
+    const { x, y, zoom } = getViewport()
+    void setViewport({
+      x: x + (width - before.width) / 2,
+      y: y + (height - before.height) / 2,
+      zoom,
+    })
+  }, [width, height, getViewport, setViewport])
+}
+
+/** Picking a component with code shows that code, if the panel is open. */
 function showCodeFor(id: string) {
   const node = useDesignStore.getState().project.nodes.find((other) => other.id === id)
   const { tab, show } = useDockStore.getState()
@@ -73,7 +95,16 @@ function showCodeFor(id: string) {
   if (node && components[node.type].runtime === 'user-code' && tab !== 'load') show('code')
 }
 
+/** A double click opens the code of a box that has some. */
+function openCodeOf(id: string) {
+  const node = useDesignStore.getState().project.nodes.find((other) => other.id === id)
+  if (node && (components[node.type].runtime === 'user-code' || hasOwnPolicy(node))) {
+    useDockStore.getState().openCode(id)
+  }
+}
+
 export function Canvas() {
+  useKeepCentre()
   const project = useDesignStore((state) => state.project)
   const selectedNodes = useDesignStore((state) => state.selectedNodes)
   const selectedEdges = useDesignStore((state) => state.selectedEdges)
@@ -195,6 +226,9 @@ export function Canvas() {
         edges={edges}
         nodeTypes={nodeTypes}
         onNodesChange={onNodesChange}
+        // Also for the box that is already selected, whose tab may not be showing.
+        onNodeClick={() => usePanelStore.getState().show('box')}
+        onNodeDoubleClick={(_, { id }) => openCodeOf(id)}
         onEdgesChange={onEdgesChange}
         onConnect={({ source, target }) => useDesignStore.getState().connect(source, target)}
         onConnectEnd={onConnectEnd}

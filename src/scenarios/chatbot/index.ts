@@ -59,6 +59,7 @@ export const chatbot: Scenario = {
   data,
   starterCode,
   python: { starterCode: pythonStarterCode },
+  budgetUsd: 2_300,
   load,
   notes: {
     database: "It already holds a long chat for u3, under 'chat:u3'.",

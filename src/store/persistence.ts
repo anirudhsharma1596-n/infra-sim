@@ -1,5 +1,6 @@
 import Dexie, { type EntityTable } from 'dexie'
 import { parseProject, type Project } from '../engine/project.ts'
+import { progressSchema, type Progress } from '../engine/stars.ts'
 import { createProject, scenarioIds, type ScenarioId } from '../scenarios/index.ts'
 import { useDesignStore } from './designStore.ts'
 
@@ -13,12 +14,19 @@ interface SavedLab {
   code: unknown
 }
 
+interface SavedProgress {
+  id: string
+  progress: unknown
+}
+
 const db = new Dexie('system-sim') as Dexie & {
   projects: EntityTable<SavedProject, 'id'>
   labs: EntityTable<SavedLab, 'id'>
+  progress: EntityTable<SavedProgress, 'id'>
 }
 db.version(1).stores({ projects: 'id' })
 db.version(2).stores({ labs: 'id' })
+db.version(3).stores({ progress: 'id' })
 
 /** The code last typed in a lab, if any. */
 export async function readLab(id: string): Promise<string | null> {
@@ -27,6 +35,19 @@ export async function readLab(id: string): Promise<string | null> {
 }
 
 export const saveLab = (id: string, code: string) => db.labs.put({ id, code })
+
+/** The stars of each challenge. A record that can't be read is left out. */
+export async function readProgress(): Promise<Record<string, Progress>> {
+  const saved = await db.progress.toArray()
+  return Object.fromEntries(
+    saved.flatMap(({ id, progress }) => {
+      const result = progressSchema.safeParse(progress)
+      return result.success ? [[id, result.data]] : []
+    }),
+  )
+}
+
+export const saveProgress = (id: string, progress: Progress) => db.progress.put({ id, progress })
 
 const STORAGE_OFF =
   "Autosave is off because this browser won't store data. Use Export to keep your design."

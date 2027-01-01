@@ -8,10 +8,10 @@ import { solution as rlhf } from '../../src/labs/rlhf/solution.ts'
 import { solution as sft } from '../../src/labs/sft/solution.ts'
 import { solution as topK } from '../../src/labs/topk/solution.ts'
 import { solution as trie } from '../../src/labs/trie/solution.ts'
+import { open } from './open.ts'
 
 const results = (page: Page) => page.getByTestId('lab-results')
-const run = (page: Page) => page.getByRole('button', { name: '▶ Run', exact: true }).click()
-const open = (page: Page, name: string) => page.getByRole('link', { name, exact: true }).click()
+const run = (page: Page) => page.getByRole('button', { name: 'Run', exact: true }).click()
 
 /** Every lab after the first, and something its picture shows once code has run. */
 const labs: {
@@ -85,7 +85,7 @@ test.beforeEach(async ({ page }) => {
   page.on('console', (message) => {
     if (['error', 'warning'].includes(message.type())) problems.push(message.text())
   })
-  await page.goto('/')
+  await page.goto('/#/streaming')
   await expect(page.locator('.react-flow__node')).toHaveCount(1)
 })
 

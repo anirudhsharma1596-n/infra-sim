@@ -44,6 +44,7 @@ export const shop: Scenario = {
   starterCode,
   python: { starterCode: pythonStarterCode, consumerCode: pythonConsumerCode },
   consumerCode,
+  budgetUsd: 2_850,
   load,
   notes: {
     database: "It holds 'products' and 'product:1' to 'product:6'.",

@@ -1,13 +1,14 @@
 import { expect, test, type Page } from '@playwright/test'
 import { solution } from '../../src/labs/hashing/solution.ts'
+import { open } from './open.ts'
 
 const editor = (page: Page) => page.getByRole('textbox', { name: 'Code for shardFor' })
 const results = (page: Page) => page.getByTestId('lab-results')
 const moved = (page: Page) => page.getByTestId('moved')
-const run = (page: Page) => page.getByRole('button', { name: '▶ Run', exact: true }).click()
+const run = (page: Page) => page.getByRole('button', { name: 'Run', exact: true }).click()
 
 async function openLab(page: Page) {
-  await page.getByRole('link', { name: 'Consistent hashing' }).click()
+  await open(page, 'Consistent hashing')
   await expect(editor(page)).toBeVisible()
 }
 
@@ -19,17 +20,19 @@ test.beforeEach(async ({ page }) => {
   page.on('console', (message) => {
     if (['error', 'warning'].includes(message.type())) problems.push(message.text())
   })
-  await page.goto('/')
+  await page.goto('/#/streaming')
   await expect(page.locator('.react-flow__node')).toHaveCount(1)
 })
 
 test.afterEach(() => expect(problems).toEqual([]))
 
-test('the menu opens the lab, and Back returns to the canvas', async ({ page }) => {
+test('a card opens the lab, and Back goes the way you came', async ({ page }) => {
   await openLab(page)
   await expect(page.getByRole('heading', { name: 'Consistent hashing' })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Undo' })).toHaveCount(0)
 
+  await page.goBack()
+  await expect(page.getByRole('heading', { name: 'Problems' })).toBeVisible()
   await page.goBack()
 
   await expect(page.locator('.react-flow__node')).toHaveCount(1)
@@ -65,7 +68,7 @@ test('the code is kept after a reload, and does not touch the design', async ({ 
   await page.reload()
 
   await expect(editor(page)).toHaveText('// my own attempt')
-  await page.getByRole('link', { name: 'Streaming service' }).click()
+  await open(page, 'Streaming service')
   await expect(page.locator('.react-flow__node')).toHaveCount(1)
 })
 
@@ -88,25 +91,25 @@ test('a mistake names its line', async ({ page }) => {
   await expect(results(page)).toContainText('Line 2: nothing is not defined')
 })
 
-test('adding a component from the lab goes to the canvas', async ({ page }) => {
+test('a lab has no boxes to add', async ({ page }) => {
   await openLab(page)
-  await page.getByRole('button', { name: 'Add Cache' }).click()
 
-  await expect(page.locator('.react-flow__node[data-id="cache"]')).toBeVisible()
+  await expect(page.getByRole('navigation', { name: 'Components' })).toHaveCount(0)
 })
 
-test('a menu can be folded, and stays folded on the other screen', async ({ page }) => {
+test('a menu of boxes can be folded, and stays folded on another canvas', async ({ page }) => {
   await page.getByText('Cloud', { exact: true }).click()
   await expect(page.getByRole('button', { name: 'Add CDN' })).toBeHidden()
 
-  await openLab(page)
+  await open(page, 'URL shortener')
 
+  await expect(page.getByRole('button', { name: 'Add Database' })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Add CDN' })).toBeHidden()
 })
 
-test('the lab opens with the keyboard, and the page does not scroll', async ({ page }) => {
-  await page.getByRole('link', { name: 'Consistent hashing' }).focus()
-  await page.keyboard.press('Enter')
+test('a lab opens with the keyboard, and the page does not scroll', async ({ page }) => {
+  await page.getByRole('link', { name: 'System Sim' }).press('Enter')
+  await page.getByRole('link', { name: 'Consistent hashing', exact: true }).press('Enter')
   await run(page)
   await expect(results(page)).toContainText('tests pass')
 

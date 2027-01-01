@@ -1,6 +1,6 @@
 import { countsOf, keys, MIN_SERVERS, SERVER_NAMES, type ShardAnswers } from '../../engine/labs/hashing.ts'
 import { useAnswers, useLabStore } from '../../store/labStore.ts'
-import { button } from '../dock/styles.ts'
+import { button, good } from '../buttons.ts'
 import { KeyRing } from './KeyRing.tsx'
 import { FunctionName, LabFrame } from './LabFrame.tsx'
 import { Heading } from './parts.tsx'
@@ -38,7 +38,7 @@ function Spread() {
       <div className="flex flex-wrap items-center gap-2">
         <button
           type="button"
-          className={button}
+          className={good}
           disabled={size >= SERVER_NAMES.length}
           onClick={() => resize(1)}
         >
