@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { displayName } from '../../engine/design.ts'
-import type { LoadResult } from '../../engine/load/types.ts'
+import type { SoFar } from '../../engine/load/soFar.ts'
 import { useDesignStore } from '../../store/designStore.ts'
 import { TimeChart } from '../charts/TimeChart.tsx'
 import { count, percent, time } from '../format.ts'
@@ -9,7 +9,10 @@ import { button } from './styles.ts'
 const percentage = (value: number) => `${Math.round(value * 10) / 10}%`
 const heading = 'text-xs font-semibold tracking-wide text-muted uppercase'
 
-export function LoadCharts({ result, second }: { result: LoadResult; second: number }) {
+/** A finished run has all of this, and so does one still playing. */
+type Charted = Pick<SoFar, 'ticks' | 'summary'>
+
+export function LoadCharts({ result, second }: { result: Charted; second?: number }) {
   const nodes = useDesignStore((state) => state.project.nodes)
   const { ticks, summary } = result
   const name = (id: string) => {
@@ -118,7 +121,7 @@ export function LoadCharts({ result, second }: { result: LoadResult; second: num
 }
 
 /** The charts as a table, for those who can't or would rather not read them. */
-function Numbers({ result }: { result: LoadResult }) {
+function Numbers({ result }: { result: Charted }) {
   const [open, setOpen] = useState(false)
 
   return (

@@ -95,7 +95,9 @@ AI models are simulated with scripted answers: no API key, no cost, the same res
 - M3 load engine, traffic controls and charts are done (2027-01-01).
 - M4 AWS settings, failures and cost are done (2027-01-01). The spec says to stop here and let a
   few people try it.
-- Steps 1 to 4 of the wider plan are done (2027-01-01). Nothing further is agreed.
+- Steps 1 to 4 of the wider plan are done (2027-01-01).
+- Live runs are done (2027-01-01): change traffic, break things and add or remove app servers
+  while a load run plays. Nothing further is agreed.
 - Left out of step 4: Raft and other consensus, running your sharding or rate-limit code inside
   boxes, and Azure.
 - Code can be written in JavaScript or Python, everywhere code is written (2027-01-01). Java and
@@ -221,6 +223,20 @@ AI models are simulated with scripted answers: no API key, no cost, the same res
 - Estimates worth revisiting: NAT gateway price (no us-east-1 figure found), S3 latency (30 ms,
   while AWS says small files typically take 100–200 ms), response sizes, requests per vCPU,
   server start time.
+
+## How live runs work
+
+- "Start live run" plays 600 s. The sandbox runs once; every change after that only works the load
+  maths out again, all 600 s of it, from `input` + `failures` + `changes` (`src/store/loadStore.ts`).
+- A change counts from the next second, and playing waits for the calculation, so a second that
+  has been shown never changes. `tests/engine/live.test.ts` checks that earlier seconds stay
+  exactly the same.
+- Nothing later than the shown second may reach the screen: use `soFar` (`engine/load/soFar.ts`).
+  Per request type, each `Tick` has its own p99, errors and pass or fail.
+- Stop runs it once more with `untilS`, and that becomes the ordinary result, marked `live`.
+- What is done while playing is not saved in the project. Editing the design or its traffic ends
+  the run. Leaving the Load tab pauses it. Cost and availability are for the design as set up.
+- Only app servers can be added or removed. A new one takes the same start time as Auto Scaling.
 
 ## How M3 works
 

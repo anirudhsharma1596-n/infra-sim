@@ -13,6 +13,7 @@ import { describeSize } from '../describeSize.ts'
 import { count } from '../format.ts'
 import { useLoadTick } from '../useLoadTick.ts'
 import { pythonMessage } from '../codeNames.ts'
+import { LiveActions } from './LiveActions.tsx'
 import { Settings } from './Settings.tsx'
 
 const button =
@@ -109,6 +110,7 @@ function NodeDetails({ node }: { node: ProjectNode }) {
         </button>
       )}
       <LoadNumbers node={node} />
+      <LiveActions node={node} />
       <Settings node={node} />
 
       {messages && (

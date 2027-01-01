@@ -167,6 +167,62 @@ export function createConditions(input: LoadInput) {
 
   const alive = (item: Server, second: number) => second >= item.readyAt && second >= item.downUntil
 
+  /** The zones a server could be started in. */
+  const upZones = (fleet: Fleet, second: number) =>
+    Array.from({ length: fleet.zones }, (_, zone) => zone).filter((zone) => !zoneDown(zone, second))
+
+  /** Of those, the one with the fewest servers. */
+  const emptiest = (zones: number[], servers: Server[], second: number) => {
+    const inZone = (zone: number) =>
+      servers.filter((item) => item.zone === zone && second >= item.downUntil).length
+    return [...zones].sort((a, b) => inZone(a) - inZone(b))[0]!
+  }
+
+  /**
+   * Which server to take away: one still starting, then a stopped one, then the
+   * newest. A replacement is left, so what it replaces isn't forgotten.
+   */
+  function spare(servers: Server[], second: number): Server {
+    const replacing = new Set(servers.map((item) => item.replacement))
+    const newest = [...servers].reverse()
+    return (
+      newest.find((item) => second < item.readyAt && !replacing.has(item)) ??
+      newest.find((item) => second >= item.readyAt && !alive(item, second)) ??
+      newest.find((item) => alive(item, second)) ??
+      newest[0]!
+    )
+  }
+
+  /** What the learner changes while the run plays. */
+  function startChanges(second: number) {
+    for (const change of input.changes ?? []) {
+      if (change.atS !== second) continue
+      if (change.kind === 'traffic') {
+        say(second, `You changed the traffic to ${count(change.rps)} requests/s.`)
+        continue
+      }
+      const servers = fleets.get(change.target)
+      const model = input.models[change.target]
+      if (!servers || model?.kind !== 'pool' || !model.fleet) continue
+
+      if (change.kind === 'add-server') {
+        const zones = upZones(model.fleet, second)
+        if (!zones.length) {
+          say(second, `There is no working zone to start a server for ${name(change.target)} in.`)
+          continue
+        }
+        const { startS } = model.fleet
+        servers.push(server(emptiest(zones, servers, second), second + startS))
+        say(second, `You added a server to ${name(change.target)}. It is ready in ${startS} s.`)
+      } else if (servers.length > 1) {
+        const gone = spare(servers, second)
+        servers.splice(servers.indexOf(gone), 1)
+        for (const item of servers) if (item.replacement === gone) item.replacement = undefined
+        say(second, `You removed a server from ${name(change.target)}.`)
+      }
+    }
+  }
+
   function startFailures(second: number) {
     for (const failure of failures) {
       if (failure.atS !== second) continue
@@ -265,17 +321,9 @@ export function createConditions(input: LoadInput) {
     load: number,
   ) {
     const fleet = model.fleet!
-    const zones = Array.from({ length: fleet.zones }, (_, zone) => zone).filter(
-      (zone) => !zoneDown(zone, second),
-    )
-    const emptiest = () =>
-      [...zones].sort(
-        (a, b) =>
-          servers.filter((item) => item.zone === a && second >= item.downUntil).length -
-          servers.filter((item) => item.zone === b && second >= item.downUntil).length,
-      )[0]!
+    const zones = upZones(fleet, second)
     const start = () => {
-      const item = server(emptiest(), second + fleet.startS)
+      const item = server(emptiest(zones, servers, second), second + fleet.startS)
       servers.push(item)
       return item
     }
@@ -457,6 +505,7 @@ export function createConditions(input: LoadInput) {
      */
     at(second: number, load: (id: string) => number): Map<string, State> {
       startFailures(second)
+      startChanges(second)
       const states = new Map<string, State>()
       for (const [id, model] of Object.entries(input.models)) {
         const factor = failures.reduce(

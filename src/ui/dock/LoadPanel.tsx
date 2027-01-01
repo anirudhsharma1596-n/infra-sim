@@ -13,6 +13,7 @@ import { describeSize } from '../describeSize.ts'
 import { count, money, nines, percent, time } from '../format.ts'
 import { Availability, CostResults } from './CostResults.tsx'
 import { Failures } from './Failures.tsx'
+import { LiveRun } from './LiveRun.tsx'
 import { LoadCharts } from './LoadCharts.tsx'
 import { Review } from './Review.tsx'
 import { button } from './styles.ts'
@@ -29,7 +30,7 @@ const behind = (result: LoadResult) =>
   result.queues.filter((queue) => queue.left > 0 && queue.oldestS >= 5)
 
 export function LoadPanel() {
-  const { running, latest, kept, failure, ranSignature, second } = useLoadStore()
+  const { running, latest, kept, failure, ranSignature, second, live } = useLoadStore()
   const project = useDesignStore((state) => state.project)
   const stale = latest !== null && ranSignature !== loadSignature(project)
 
@@ -46,18 +47,40 @@ export function LoadPanel() {
     if (stale) status += '. Something has changed since, so run again.'
   }
 
+  // While a run plays, it is all there is to see.
+  if (live) {
+    return (
+      <div className="flex flex-col gap-3 p-3 text-sm">
+        <LiveRun live={live} />
+      </div>
+    )
+  }
+
   return (
     <div className="flex flex-col gap-3 p-3 text-sm">
       <TrafficControls />
       <Failures />
-      <button
-        type="button"
-        className={`${button} self-start border-ink font-semibold`}
-        disabled={running}
-        onClick={() => void useLoadStore.getState().run()}
-      >
-        ▶ Run load test
-      </button>
+      <div className="flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          className={`${button} border-ink font-semibold`}
+          disabled={running}
+          onClick={() => void useLoadStore.getState().run()}
+        >
+          ▶ Run load test
+        </button>
+        <button
+          type="button"
+          className={button}
+          disabled={running}
+          onClick={() => void useLoadStore.getState().startLive()}
+        >
+          ● Start live run
+        </button>
+        <span className="text-xs text-muted">
+          A live run plays 10 minutes, and you can change things on the way.
+        </span>
+      </div>
       <Review />
       {failure && (
         <p role="alert" className="rounded-md border border-fail px-2 py-1.5">
@@ -70,6 +93,12 @@ export function LoadPanel() {
       </p>
       {latest && (
         <>
+          {latest.live && (
+            <p className="text-xs text-muted">
+              These are the results of your live run, as far as you played it, changes included.
+              Cost and availability are for your design as it is set up.
+            </p>
+          )}
           <Events result={latest.result} />
           <Results result={latest.result} />
           <Compare latest={latest} kept={kept} />
