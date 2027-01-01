@@ -1,8 +1,9 @@
 // Starts a sealed iframe, runs a job in a worker inside it, and throws the whole
 // thing away afterwards.
 import runner from 'virtual:sandbox-runner'
-import type { ShardJob, ShardResult } from '../engine/labs/hashing.ts'
-import type { ProfileJob, RequestProfile } from '../engine/load/types.ts'
+import type { LabId } from '../engine/labs/index.ts'
+import type { LabJob, LabResult } from '../engine/labs/types.ts'
+import type { PolicyResult, ProfileJob, RequestProfile } from '../engine/load/types.ts'
 import type { LogicJob, RequestRun } from '../engine/logic/types.ts'
 import { messageSchema } from './messages.ts'
 
@@ -34,13 +35,15 @@ parent.postMessage({ type: 'ready' }, '*')
 
 export type SandboxResult =
   | { kind: 'done'; runs: RequestRun[] }
-  | { kind: 'profiled'; profiles: RequestProfile[] }
-  | { kind: 'sharded'; result: ShardResult }
+  | { kind: 'profiled'; profiles: RequestProfile[]; policies?: PolicyResult }
+  | { kind: 'labbed'; result: LabResult }
   /** Code ran too long. test and component say where it was, if it got that far. */
   | { kind: 'timeout'; test?: number; component?: string }
   | { kind: 'crashed'; message: string }
 
-export function runInSandbox(job: LogicJob | ProfileJob | ShardJob): Promise<SandboxResult> {
+export function runInSandbox(
+  job: LogicJob | ProfileJob | LabJob<LabId>,
+): Promise<SandboxResult> {
   // Long jobs are many short steps, each with its own time limit.
   const long = job.kind !== 'tests'
   return new Promise((resolve) => {
@@ -93,9 +96,9 @@ export function runInSandbox(job: LogicJob | ProfileJob | ShardJob): Promise<San
       } else if (message.type === 'done') {
         finish({ kind: 'done', runs: message.runs })
       } else if (message.type === 'profiled') {
-        finish({ kind: 'profiled', profiles: message.profiles })
-      } else if (message.type === 'sharded') {
-        finish({ kind: 'sharded', result: { owners: message.owners, error: message.error } })
+        finish({ kind: 'profiled', profiles: message.profiles, policies: message.policies })
+      } else if (message.type === 'labbed') {
+        finish({ kind: 'labbed', result: { answers: message.answers, error: message.error } })
       } else {
         finish({ kind: 'crashed', message: message.message })
       }

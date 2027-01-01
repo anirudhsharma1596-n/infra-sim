@@ -15,6 +15,9 @@ export function describeSize(type: ComponentType, model: NodeModel): string {
     return `${rate}, ${model.readMs} ms a read and ${model.writeMs} ms a write. Up to ${count(model.queueMax)} can wait.`
   }
   const each = `${count(model.serviceMs)} ms each`
+  if (model.kind === 'queue') {
+    return `Takes each message in ${count(model.serviceMs)} ms. Up to ${count(model.concurrency)} are handled at once.`
+  }
   if (model.kind === 'limit') {
     const reads = count(Math.floor(model.readRps))
     const writes = Math.floor(model.writeRps)

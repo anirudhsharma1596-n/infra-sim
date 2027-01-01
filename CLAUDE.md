@@ -62,19 +62,27 @@ Order, one step at a time:
    **Done 2027-01-01.**
 3. AI Infra on the canvas (LLM, embedding model, vector DB, tool, agent loop) and a blank canvas
    where the learner defines the requests. **Done 2027-01-01.**
-4. More algorithms, then more challenges, training lessons and DSA.
+4. More algorithms, then more challenges, training lessons and DSA. **Done 2027-01-01.**
 
 AI models are simulated with scripted answers: no API key, no cost, the same result every run
 (agreed 2027-01-01).
 
 ## How the menus and labs work
 
-- `src/ui/nav/sections.ts` lists the menus. A test checks that every component is in one.
-- The screen is in the address (`#/lab/consistent-hashing`, anything else is the canvas).
-- The two canvases are the streaming service (`#/`) and the blank one (`#/blank`).
-- A lab is: `src/engine/labs` (what the code is asked and how it is judged), `src/labs` (starter
-  and answer), `src/store/labStore.ts` and `src/ui/lab`. Lab code runs in the same sandbox and is
-  saved apart from the design (`labs` table).
+- `src/ui/nav/sections.ts` lists the menus. Tests check that every component, lab and challenge
+  is in one.
+- The screen is in the address (`#/lab/<id>`, `#/shortener`, `#/shop`, `#/blank`; anything else
+  is the streaming canvas).
+- The canvases are the streaming service (`#/`), the URL shortener, the online shop and the
+  blank one.
+- A lab is: a `defineLab` in `src/engine/labs` (what the code is asked and how it is judged,
+  listed in `labs/index.ts`), a starter and answer in `src/labs`, a screen in `src/ui/lab`, and a
+  line in `route.ts` and `sections.ts`. Lab code runs in the same sandbox and is saved apart from
+  the design (`labs` table). Answers coming back from the sandbox are checked against the lab's
+  schema.
+- There are ten labs: hashing, cache eviction, rate limiter, load balancing, Bloom filter,
+  autocomplete, top K, and the SFT, DPO and RLHF lessons. The lessons use a toy model with four
+  scores (`labs/model.ts`); real RLHF samples answers and uses PPO, and the screen says so.
 - Rings in the hashing lab are told apart by position and letter, not only colour.
 
 ## Status
@@ -84,7 +92,36 @@ AI models are simulated with scripted answers: no API key, no cost, the same res
 - M3 load engine, traffic controls and charts are done (2027-01-01).
 - M4 AWS settings, failures and cost are done (2027-01-01). The spec says to stop here and let a
   few people try it.
-- Steps 1 to 3 of the wider plan are done (2027-01-01). Step 4 is not started.
+- Steps 1 to 4 of the wider plan are done (2027-01-01). Nothing further is agreed.
+- Left out of step 4: Raft and other consensus, running your sharding or rate-limit code inside
+  boxes, and Azure.
+
+## How challenges work
+
+- Each is a `Scenario` in `src/scenarios/<name>` with tests, data, starter code, traffic and a
+  worked `solution.ts`. The shop (id `shop`) is in `scenarios/ecommerce`.
+- `requestNotes` is the list of requests in the description. `consumerCode` is the starting code
+  for an app server that a queue points to (`codeFor` in `src/engine/logic/job.ts`).
+- `examples/*-solution.json` are the worked solutions as project files, kept in step by a test.
+- How many links, users and products there are is made up.
+
+## How the queue works
+
+- `queue` is Amazon SQS and `payment` is a provider outside AWS, which takes about 1.5 s. A queue
+  has one consumer. Sending returns 202 at once.
+- In tests, messages are delivered after Users gets the answer. A consumer that answers with an
+  error leaves the message to be tried again.
+- In load runs the queue is drained at "messages handled at once" ÷ message time. What happens
+  after the queue is not part of the user's latency or availability.
+- Cost is three SQS requests a message. The payment provider's own charges are not counted.
+- Not modelled: dead-letter queues, ordering, duplicate delivery, batches.
+- Estimates: time to send a message and to take a payment.
+
+## How a cache runs your code
+
+- The Cache setting "Eviction: Your code" uses the code from the cache eviction lab.
+  `src/engine/load/policy.ts` tries it next to least recently used on a sample of keys, and the
+  load run scales the calculated hit ratio by how the two compare. The results say approximate.
 
 ## How the databases work
 

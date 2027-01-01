@@ -35,10 +35,11 @@ const kinds: Record<FailureKind, { label: string; types: ComponentType[] | null 
       'vector-db',
       'agent',
       'tool',
+      'payment',
     ],
   },
   'empty-cache': { label: 'Empty a cache', types: ['cache', 'cdn'] },
-  'ai-down': { label: 'Model down', types: ['ai-model', 'embedding-model'] },
+  'ai-down': { label: 'Model or provider down', types: ['ai-model', 'embedding-model', 'payment'] },
 }
 
 /** What a kind of failure can happen to, as [value, label] pairs. */

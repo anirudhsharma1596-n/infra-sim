@@ -52,6 +52,16 @@ function store(type: ComponentType, contents: Record<string, unknown>): BuiltIn 
   }
 }
 
+/** Takes any message. Who it goes to is worked out by the run. */
+const queue: BuiltIn = (message) =>
+  message === undefined || message === null ? usage('queue') : { status: 202, body: null }
+
+/** Takes the money, whatever the amount. */
+const paymentProvider: BuiltIn = (message) => {
+  const { op } = (message ?? {}) as Message
+  return op === 'charge' ? ok({ paid: true }) : usage('payment')
+}
+
 /** What the vector database holds before anything is put in it. */
 const PASSAGES = [
   'Orders leave our warehouse within two working days.',
@@ -121,6 +131,8 @@ export function createBuiltIn(
   if (isDatabase(type)) return store(type, data.database)
   if (type === 'object-storage') return store(type, data.storage)
   if (type === 'cache') return store(type, {})
+  if (type === 'queue') return queue
+  if (type === 'payment') return paymentProvider
   if (type === 'embedding-model') return embeddingModel(options)
   if (type === 'vector-db') return vectorDatabase()
   return languageModel(data, options)

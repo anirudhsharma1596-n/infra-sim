@@ -1,7 +1,7 @@
 // Turns the learner's code into a function. This evaluates the code, so the app
 // only ever calls it inside the sandbox worker.
 import { parse } from 'acorn'
-import { hash, type ShardFor } from '../engine/labs/hashing.ts'
+import type { LabFunction } from '../engine/labs/types.ts'
 import { SimError } from '../engine/logic/errors.ts'
 import type { Handle } from '../engine/logic/types.ts'
 
@@ -35,8 +35,8 @@ function loadFunction<T>(
 
 export const loadHandler = (id: string, code: string) => loadFunction<Handle>(id, code, 'handle')
 
-export const loadShardFor = (code: string) =>
-  loadFunction<ShardFor>('lab', code, 'shardFor', { hash })
+export const loadLab = (code: string, entry: string, helpers: Record<string, unknown>) =>
+  loadFunction<LabFunction>('lab', code, entry, helpers)
 
 export function lineOf(error: unknown, id: string): number | null {
   const { simLine, stack } = (error ?? {}) as { simLine?: unknown; stack?: unknown }

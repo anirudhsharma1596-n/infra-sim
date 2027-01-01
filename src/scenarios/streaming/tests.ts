@@ -1,29 +1,7 @@
-import { isDatabase, type ComponentType } from '../../catalog/types.ts'
-import type { Call, RequestRun, ScenarioTest } from '../../engine/logic/types.ts'
+import type { ComponentType } from '../../catalog/types.ts'
+import type { ScenarioTest } from '../../engine/logic/types.ts'
+import { same, stored, visits, wantStatus } from '../checks.ts'
 import { catalog, recommendations, video } from './data.ts'
-
-const flatten = (call: Call): Call[] => [call, ...call.calls.flatMap(flatten)]
-const visits = (run: RequestRun, type: ComponentType) =>
-  flatten(run.trace).filter((call) => call.type === type)
-/** Calls to a database, whichever one the design uses. */
-const stored = (run: RequestRun) => flatten(run.trace).filter((call) => isDatabase(call.type))
-
-const wantStatus = (run: RequestRun, wanted: number) =>
-  run.response?.status === wanted
-    ? null
-    : `Expected status ${wanted}, got ${run.response?.status}.`
-
-/** Same data, whatever order the keys are in. */
-function same(a: unknown, b: unknown): boolean {
-  if (typeof a !== 'object' || typeof b !== 'object' || !a || !b) return a === b
-  const keys = Object.keys(a)
-  return (
-    keys.length === Object.keys(b).length &&
-    keys.every((key) =>
-      same((a as Record<string, unknown>)[key], (b as Record<string, unknown>)[key]),
-    )
-  )
-}
 
 const isMovieList = (body: unknown) =>
   Array.isArray(body) &&

@@ -18,7 +18,7 @@ export function Sidebar({ onAdd }: { onAdd: (type: ComponentType) => void }) {
       aria-label="Menu"
       className="flex w-40 shrink-0 flex-col gap-1 overflow-y-auto border-r border-line bg-surface p-2 lg:w-48"
     >
-      {sections.map(({ title, components: parts, screens }) => (
+      {sections.map(({ title, components: parts, screens, screensTitle }) => (
         <details
           key={title}
           open={!closed[title]}
@@ -45,6 +45,7 @@ export function Sidebar({ onAdd }: { onAdd: (type: ComponentType) => void }) {
                 <span className="text-xs text-muted">{components[type].name[provider]}</span>
               </button>
             ))}
+            {screensTitle && <p className="px-1 pt-1 text-xs text-muted">{screensTitle}</p>}
             {screens?.map((screen) => (
               <a
                 key={screen.route}
@@ -55,7 +56,6 @@ export function Sidebar({ onAdd }: { onAdd: (type: ComponentType) => void }) {
                 {screen.label}
               </a>
             ))}
-            {!parts && !screens && <p className="px-1 text-xs text-muted">Soon</p>}
           </div>
         </details>
       ))}

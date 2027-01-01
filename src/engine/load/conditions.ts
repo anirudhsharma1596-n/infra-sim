@@ -475,7 +475,7 @@ export function createConditions(input: LoadInput) {
 
         if (model.kind === 'cluster') {
           states.set(id, clusterState(id, model, second, factor))
-        } else if (model.kind === 'limit' || model.kind === 'function') {
+        } else if (model.kind !== 'pool') {
           states.set(id, { lost: down ? 1 : 0, serviceMs, lanes: [] })
         } else if (model.fleet) {
           const servers = fleets.get(id)!

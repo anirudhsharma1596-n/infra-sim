@@ -44,6 +44,10 @@ const url = {
   lambdaMemory: `${DOCS}/lambda/latest/dg/configuration-memory.html`,
   embedPrices: `${PRICES}/AmazonBedrock/current/us-east-1/index.json`,
   embedModel: `${DOCS}/bedrock/latest/userguide/titan-embedding-models.html`,
+  sqsPrices: `${PRICES}/AWSQueueService/current/us-east-1/index.json`,
+  sqsRequests: `${SITE}/sqs/pricing/`,
+  sqsMessages: `${DOCS}/AWSSimpleQueueService/latest/SQSDeveloperGuide/quotas-messages.html`,
+  sqsQueues: `${DOCS}/AWSSimpleQueueService/latest/SQSDeveloperGuide/quotas-queues.html`,
 }
 
 const instance = (
@@ -247,6 +251,19 @@ export const nat = {
   usdPerGb: near(0.045, url.vpcPrices, 'AWS’s example on that page is for Ohio'),
 }
 
+/** Standard queues. */
+export const sqs = {
+  /** Per million requests, getting cheaper over the month. */
+  tiers: tiers([100e9, 0.4], [200e9, 0.3], [null, 0.24]),
+  source: url.sqsPrices,
+  /** Each message is sent, received and deleted, and each of those is a request. */
+  requestsPerMessage: official(3, url.sqsRequests, 'One each to send, receive and delete'),
+  maxMessageKb: official(1024, url.sqsMessages),
+  keptDays: official(4, url.sqsMessages, 'Up to 14 if set'),
+  visibilityS: official(30, url.sqsMessages, 'A message not deleted in this time is given out again'),
+  inFlight: official(120_000, url.sqsQueues, 'Approximate: messages taken but not yet deleted'),
+}
+
 /** The share of each month AWS promises a service is up, before it owes credit. */
 export const sla = {
   ec2OneZone: official(0.995, `${SITE}/compute/sla/`, 'One instance'),
@@ -264,6 +281,7 @@ export const sla = {
   lambda: official(0.9995, `${SITE}/lambda/sla/`),
   alb: official(0.9999, `${SITE}/elasticloadbalancing/sla/`),
   nat: official(0.999, `${SITE}/vpc/sla/`),
+  sqs: official(0.999, `${SITE}/messaging/sla/`),
 }
 
 /** Sizes AWS doesn't publish, chosen for the exercise. */

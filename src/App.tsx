@@ -4,6 +4,7 @@ import type { ScenarioId } from './scenarios/index.ts'
 import { useDesignStore } from './store/designStore.ts'
 import { autosave, restoreDesign } from './store/persistence.ts'
 import { LabScreen } from './ui/lab/LabScreen.tsx'
+import { isLabId } from './engine/labs/index.ts'
 import { parseRoute, useRoute, type Route } from './ui/nav/route.ts'
 import { ThemeToggle } from './ui/theme/ThemeToggle.tsx'
 import { Toolbar } from './ui/Toolbar.tsx'
@@ -11,7 +12,7 @@ import { Workspace } from './ui/Workspace.tsx'
 
 /** The canvas a screen shows. The labs have none. */
 const canvasOf = (route: Route): ScenarioId | null =>
-  route === 'canvas' ? 'streaming' : route === 'blank' ? 'blank' : null
+  isLabId(route) ? null : route === 'canvas' ? 'streaming' : route
 
 /** Editing waits for this, so an empty design can never overwrite a saved one. */
 function useSavedDesign() {
@@ -60,10 +61,10 @@ export function App() {
           <main className="flex flex-1 items-center justify-center text-muted">
             Loading your design…
           </main>
-        ) : canvas ? (
-          <Workspace />
+        ) : isLabId(route) ? (
+          <LabScreen lab={route} />
         ) : (
-          <LabScreen />
+          <Workspace />
         )}
       </div>
     </ReactFlowProvider>

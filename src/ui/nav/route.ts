@@ -1,12 +1,16 @@
 // Which screen is showing. It lives in the address, so reload and Back work.
 import { useSyncExternalStore } from 'react'
+import { labIds, type LabId } from '../../engine/labs/index.ts'
 
-export type Route = 'canvas' | 'blank' | 'consistent-hashing'
+type CanvasRoute = 'canvas' | 'shortener' | 'shop' | 'blank'
+export type Route = CanvasRoute | LabId
 
 const addresses: Record<Route, string> = {
   canvas: '#/',
+  shortener: '#/shortener',
+  shop: '#/shop',
   blank: '#/blank',
-  'consistent-hashing': '#/lab/consistent-hashing',
+  ...(Object.fromEntries(labIds.map((id) => [id, `#/lab/${id}`])) as Record<LabId, string>),
 }
 
 export const parseRoute = (hash: string): Route =>
@@ -14,9 +18,9 @@ export const parseRoute = (hash: string): Route =>
 
 export const hrefOf = (route: Route) => addresses[route]
 
-/** The screen that shows a challenge's canvas. */
+/** The screen that shows a challenge's canvas. The streaming service is the first. */
 export const canvasRoute = (scenarioId: string): Route =>
-  scenarioId === 'blank' ? 'blank' : 'canvas'
+  scenarioId !== 'canvas' && scenarioId in addresses ? (scenarioId as Route) : 'canvas'
 
 export function goTo(route: Route) {
   window.location.hash = hrefOf(route)

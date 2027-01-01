@@ -94,6 +94,10 @@ export function connectionProblem(project: Project, from: string, to: string): s
     const server = project.nodes.find((node) => node.id === group.to)!
     return `${sourceName} already has its group of servers. Raise the instance count of ${displayName(server)} instead.`
   }
+  if (source.type === 'queue' && group) {
+    const server = project.nodes.find((node) => node.id === group.to)!
+    return `${sourceName} already has its consumer. Raise the instance count of ${displayName(server)} instead.`
+  }
   if (reaches(project, to, from)) {
     return `That would make a loop: ${targetName} already leads to ${sourceName}.`
   }

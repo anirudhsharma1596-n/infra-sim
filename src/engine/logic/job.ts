@@ -4,8 +4,21 @@ import type { Project, ProjectNode } from '../project.ts'
 import type { LogicJob, NodeOptions, Scenario } from './types.ts'
 
 /** The learner's code, or the starting code if they haven't changed it. */
-export const codeFor = (node: Pick<ProjectNode, 'type' | 'code'>, scenario: Scenario) =>
-  node.code ?? scenario.starterCode[node.type] ?? ''
+export function codeFor(
+  node: Pick<ProjectNode, 'id' | 'type' | 'code'>,
+  scenario: Scenario,
+  project: Pick<Project, 'nodes' | 'edges'>,
+): string {
+  if (node.code !== undefined) return node.code
+  const behindQueue =
+    node.type === 'app-server' &&
+    project.edges.some(
+      (edge) =>
+        edge.to === node.id &&
+        project.nodes.find((other) => other.id === edge.from)?.type === 'queue',
+    )
+  return (behindQueue && scenario.consumerCode) || (scenario.starterCode[node.type] ?? '')
+}
 
 function optionsOf(node: ProjectNode): NodeOptions | undefined {
   if (node.type !== 'ai-model' && node.type !== 'embedding-model') return undefined
@@ -24,7 +37,7 @@ export function designOf(project: Project, scenario: Scenario): LogicJob['design
       return {
         id: node.id,
         type: node.type,
-        code: codeFor(node, scenario),
+        code: codeFor(node, scenario, project),
         ...(options && { options }),
       }
     }),

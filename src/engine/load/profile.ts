@@ -87,21 +87,34 @@ function stages(calls: Call[], twins: Call[] = []): Visit[][] {
   return result
 }
 
+const consumerFailed = (call: Call) => call.status < 200 || call.status >= 300
+
 const toVisit = (call: Call, twin?: Call): Visit => ({
   component: call.component,
   side: sideOf(call.type, call.op),
   rejected: call.rejected ?? false,
-  stages: stages(call.calls, twin?.calls),
+  stages:
+    call.type === 'queue'
+      ? // Each consumer says whether it managed, as what it didn't stays queued.
+        call.calls.map((child, i) => [
+          {
+            ...toVisit(child, twin?.calls[i]),
+            ...(consumerFailed(child) && { failed: true }),
+          },
+        ])
+      : stages(call.calls, twin?.calls),
   ...(isDatabase(call.type) &&
     call.key !== undefined &&
     twin?.component === call.component &&
     twin.key === call.key && { key: call.key }),
   ...(call.via && { via: call.via }),
   ...(call.blocked && { blocked: true }),
+  ...(call.type === 'queue' && { later: true }),
 })
 
+/** A redirect is an answer too. */
 const succeeded = ({ response }: RequestRun) =>
-  response !== null && response.status >= 200 && response.status < 300
+  response !== null && response.status >= 200 && response.status < 400
 
 async function profileRequest(
   job: ProfileJob,

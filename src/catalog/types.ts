@@ -17,6 +17,8 @@ export const componentTypes = [
   'vector-db',
   'agent',
   'tool',
+  'queue',
+  'payment',
   'virtual-network',
 ] as const
 

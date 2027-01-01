@@ -22,6 +22,16 @@ export interface Refusal {
   allowed: number
 }
 
+/** A queue that couldn't keep up. */
+export interface Backlog {
+  component: string
+  /** The most messages a second put on it. */
+  arrivals: number
+  /** The most a second its consumer could handle, at the worst moment. */
+  capacity: number
+  oldestS: number
+}
+
 /** A request type that is slower than its target, and where its time goes. */
 export interface Slow {
   label: string
@@ -43,6 +53,24 @@ function unit(model: NodeModel | undefined, side: Side): string {
 }
 
 export function findBottleneck(
+  peaks: Peak[],
+  slow: Slow[],
+  models: Record<string, NodeModel>,
+  name: (id: string) => string,
+  refusal?: Refusal,
+  backlog?: Backlog,
+): { component: string | null; text: string } {
+  const found = findOverload(peaks, slow, models, name, refusal)
+  if (!backlog) return found
+
+  const queue = `Messages pile up in ${name(backlog.component)}: up to ${count(backlog.arrivals)} arrive a second and at worst ${count(backlog.capacity)} can be handled, so one waited ${count(backlog.oldestS)} s. Let it handle more at once, or make each message quicker.`
+  // Something users wait for matters more than work done afterwards.
+  return found.component === null
+    ? { component: backlog.component, text: queue }
+    : { component: found.component, text: `${found.text} ${queue}` }
+}
+
+function findOverload(
   peaks: Peak[],
   slow: Slow[],
   models: Record<string, NodeModel>,

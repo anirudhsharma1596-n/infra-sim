@@ -1,13 +1,15 @@
 // Runs inside the sandbox: a worker with no network and no access to the app.
 // vite.config bundles this file and everything it imports into one script.
-import { runShards, type ShardJob } from '../engine/labs/hashing.ts'
+import { labs, type LabId } from '../engine/labs/index.ts'
+import { runLab, type LabJob } from '../engine/labs/types.ts'
+import { tryPolicies } from '../engine/load/policy.ts'
 import { runProfile } from '../engine/load/profile.ts'
 import type { ProfileJob } from '../engine/load/types.ts'
 import { VirtualClock } from '../engine/logic/clock.ts'
 import { runLogic } from '../engine/logic/run.ts'
 import type { LogicHost, LogicJob } from '../engine/logic/types.ts'
 import { createRng } from '../engine/rng.ts'
-import { lineOf, loadHandler, loadShardFor } from './compile.ts'
+import { lineOf, loadHandler, loadLab } from './compile.ts'
 import type { SandboxMessage } from './messages.ts'
 
 /** Where the simulated clock starts, so Date.now() repeats from run to run. */
@@ -24,7 +26,7 @@ const nextTurn = () =>
     channel.port2.postMessage(null)
   })
 
-self.onmessage = async (event: MessageEvent<LogicJob | ProfileJob | ShardJob>) => {
+self.onmessage = async (event: MessageEvent<LogicJob | ProfileJob | LabJob<LabId>>) => {
   const job = event.data
   const clock = new VirtualClock()
   // The same design and seed must give the same result.
@@ -40,15 +42,25 @@ self.onmessage = async (event: MessageEvent<LogicJob | ProfileJob | ShardJob>) =
   }
 
   try {
-    if (job.kind === 'shards') {
-      const result = runShards(job, {
-        load: loadShardFor,
+    if (job.kind === 'lab') {
+      const lab = labs[job.lab]
+      const result = runLab(lab, job.code, {
+        load: loadLab,
         lineOf: (error) => lineOf(error, 'lab'),
-        onRun: (test) => report({ type: 'enter', test, component: 'shardFor' }),
+        onStep: (test) => report({ type: 'enter', test, component: lab.entry }),
       })
-      report({ type: 'sharded', ...result })
+      report({ type: 'labbed', ...result })
     } else if (job.kind === 'profile') {
-      report({ type: 'profiled', profiles: await runProfile(job, host) })
+      const profiles = await runProfile(job, host)
+      const policies =
+        job.policies &&
+        tryPolicies(job, profiles, {
+          load: loadLab,
+          lineOf: (error) => lineOf(error, 'lab'),
+          onStep: (test) =>
+            report({ type: 'enter', test, component: job.policies!.caches[test]!.id }),
+        })
+      report({ type: 'profiled', profiles, ...(policies && { policies }) })
     } else {
       report({ type: 'done', runs: await runLogic(job, host) })
     }

@@ -26,6 +26,10 @@ export interface Visit {
   via?: string
   /** The NAT gateway was down, so the call never got there. */
   blocked?: boolean
+  /** A queue: what is below it happens after the user has their answer. */
+  later?: boolean
+  /** A consumer that didn't manage a message, which therefore stays queued. */
+  failed?: boolean
 }
 
 /** Something that can go either way, and so splits a request's path. */
@@ -36,7 +40,7 @@ export type Decision =
 export interface Variant {
   decisions: Decision[]
   root: Visit
-  /** Answered with a 2xx. */
+  /** Answered with a 2xx or a redirect. */
   ok: boolean
 }
 
@@ -95,6 +99,19 @@ export interface ProfileJob {
   }
   requests: LoadRequest[]
   data: ScenarioData
+  /** Set when a Cache runs the learner's eviction code, which is then tried. */
+  policies?: {
+    caches: { id: string; code: string; capacity: number }[]
+    audience: ScenarioLoad['audience']
+    mix: Record<string, number>
+  }
+}
+
+/** How the learner's eviction code did. */
+export interface PolicyResult {
+  /** For each key group, its hits as a share of least recently used's. */
+  efficiency: Record<string, number>
+  errors: CodeError[]
 }
 
 /** How much a component can take, and how long it needs. */
@@ -142,6 +159,15 @@ export type NodeModel =
       /** Requests one server works on at once. */
       atOnce: number
       topology: Topology
+    }
+  | {
+      /** A queue: takes every message, and hands them over as fast as they are handled. */
+      kind: 'queue'
+      /** Messages its consumer works on at once. */
+      concurrency: number
+      /** Time to put a message on. */
+      serviceMs: number
+      spread: number
     }
   | {
       /** A managed rate limit: the excess is turned away at once. */
@@ -237,6 +263,8 @@ export interface LoadInput {
   requests: { name: string; label: string; p99Ms: number; responseKb?: number }[]
   audience: ScenarioLoad['audience']
   maxErrorRate: number
+  /** Present when a Cache runs the learner's eviction code. */
+  policies?: PolicyResult
   hopMs: number
   timeoutMs: number
   failures?: Failure[]
@@ -277,6 +305,8 @@ export interface NodeTick {
   of?: number
   /** Nothing here can answer. */
   down?: boolean
+  /** For a queue: how long the oldest message has waited, in seconds. */
+  oldestS?: number
 }
 
 export interface Tick extends Latency {
@@ -304,6 +334,16 @@ export interface NodeSummary {
   rejected: number
 }
 
+export interface QueueSummary {
+  component: string
+  /** The most messages waiting at once. */
+  peakBacklog: number
+  /** Still waiting when the run ended. */
+  left: number
+  /** The longest any message had waited, in seconds. */
+  oldestS: number
+}
+
 export interface LoadResult {
   ticks: Tick[]
   summary: Latency & {
@@ -320,9 +360,13 @@ export interface LoadResult {
     key: string
     items: Items | null
     ratio: number
+    /** Worked out with the learner's own eviction code, so less exact. */
+    own?: boolean
   }[]
   bottleneck: { component: string | null; text: string }
   errors: CodeError[]
+  /** How each queue kept up. */
+  queues: QueueSummary[]
   /** What broke and what the system did about it. */
   events: Event[]
   cost: CostReport | null

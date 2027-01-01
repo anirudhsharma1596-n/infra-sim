@@ -59,6 +59,8 @@ function tagFor(node: ProjectNode, network: ReturnType<typeof networkOf>): strin
     parts = [replicaTag(values.replicas), values.standby ? 'standby' : null, vpc]
   } else if (node.type === 'agent' || node.type === 'tool') {
     parts = [`${values.memoryMb} MB`]
+  } else if (node.type === 'queue') {
+    parts = [`${values.concurrency} at once`]
   }
   return parts.filter(Boolean).join(' · ') || undefined
 }

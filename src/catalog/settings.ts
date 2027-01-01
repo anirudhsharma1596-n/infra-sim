@@ -253,6 +253,17 @@ export const settings: Record<ComponentType, ParamDef[]> = {
       help: 'A spare copy takes over when the main node fails.',
     },
     zones,
+    {
+      key: 'eviction',
+      label: 'Eviction',
+      kind: 'choice',
+      default: 'lru',
+      options: [
+        { value: 'lru', label: 'Least recently used' },
+        { value: 'own', label: 'Your code' },
+      ],
+      help: 'What to drop when it is full. A load test tries your code on a sample of the keys.',
+    },
   ],
   database: [
     {
@@ -502,6 +513,13 @@ export const settings: Record<ComponentType, ParamDef[]> = {
   ],
   agent: onLambda(30),
   tool: onLambda(10),
+  queue: [
+    {
+      ...count('concurrency', 'Messages handled at once', 10, 1, 10_000),
+      help: 'How many the server it points to works on at the same time.',
+    } as ParamDef,
+  ],
+  payment: [],
   'virtual-network': [
     {
       key: 'zones',
@@ -564,3 +582,7 @@ export function valuesOf(type: ComponentType, raw: Record<string, unknown>): Val
   for (const param of settings[type]) values[param.key] = value(param, raw[param.key], values)
   return values
 }
+
+/** Whether a component is a Cache whose eviction is the learner's code. */
+export const hasOwnPolicy = (node: { type: ComponentType; params: { aws: object } }) =>
+  node.type === 'cache' && (node.params.aws as Values).eviction === 'own'
