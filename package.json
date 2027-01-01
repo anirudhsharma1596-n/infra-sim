@@ -25,6 +25,7 @@
     "@codemirror/view": "^6.44.5",
     "@lezer/highlight": "^1.2.5",
     "@micropython/micropython-webassembly-pyscript": "^1.29.0-6",
+    "@tabler/icons-react": "^3.65.0",
     "@xyflow/react": "^13.1.0",
     "acorn": "^8.19.2",
     "codemirror": "^6.0.2",

@@ -66,6 +66,9 @@ test('orders are charged after the answer, and pile up when too few are handled'
   page,
 }) => {
   await open(page, 'Online shop')
+  // Wait for the shop's canvas: a file chosen while the screens change is lost.
+  await expect(details(page)).toContainText('Build an online shop')
+
   await openAnswer(page, 'shop-solution.json', 9)
   await expect(page.getByText('8 of 8 passed')).toBeVisible()
 

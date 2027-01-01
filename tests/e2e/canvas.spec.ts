@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Locator, type Page } from '@playwright/test'
 
 const nodes = (page: Page) => page.locator('.react-flow__node')
 const node = (page: Page, id: string) => page.locator(`.react-flow__node[data-id="${id}"]`)
@@ -149,4 +149,26 @@ test('a bad file is refused and the design is kept', async ({ page }) => {
 
   await expect(page.getByRole('alert')).toContainText("That file isn't valid JSON.")
   await expect(nodes(page)).toHaveCount(2)
+})
+
+test('each menu has its own icon colour, on the box and in the menu', async ({ page }) => {
+  await add(page, 'API gateway')
+  await add(page, 'Database')
+  await add(page, 'LLM')
+
+  const colour = (scope: Locator) =>
+    scope.locator('[data-group]').evaluate((element) => getComputedStyle(element).color)
+  const boxes = await Promise.all(
+    ['users', 'gateway', 'db', 'ai'].map((id) => colour(node(page, id))),
+  )
+  expect(new Set(boxes).size).toBe(4)
+
+  const menu = (label: string) => page.getByRole('button', { name: `Add ${label}`, exact: true })
+  expect(await colour(menu('API gateway'))).toBe(boxes[1])
+  expect(await colour(menu('CDN'))).toBe(boxes[1])
+  expect(await colour(menu('LLM'))).toBe(boxes[3])
+
+  // The dark theme has its own shades.
+  await page.getByRole('button', { name: /Switch to (dark|light) theme/ }).click()
+  await expect.poll(() => colour(node(page, 'gateway'))).not.toBe(boxes[1])
 })

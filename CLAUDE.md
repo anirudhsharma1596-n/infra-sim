@@ -71,6 +71,9 @@ AI models are simulated with scripted answers: no API key, no cost, the same res
 
 - `src/ui/nav/sections.ts` lists the menus. Tests check that every component, lab and challenge
   is in one.
+- Each menu of boxes has an icon colour (`--group-*` in `src/index.css`) and each component a
+  Tabler icon (`src/ui/ComponentIcon.tsx`). The colour goes on the icon only, because a box's
+  border shows how it is coping under load.
 - The screen is in the address (`#/lab/<id>`, `#/shortener`, `#/shop`, `#/blank`; anything else
   is the streaming canvas).
 - The canvases are the streaming service (`#/`), the URL shortener, the online shop and the

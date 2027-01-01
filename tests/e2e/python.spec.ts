@@ -56,6 +56,11 @@ for (const [canvas, file, boxes, passed] of [
 ] as const) {
   test(`the ${canvas.toLowerCase()} answer passes its tests in Python`, async ({ page }) => {
     await open(page, canvas)
+    // Wait for its canvas: a file chosen while the screens change is lost.
+    await expect(page.getByRole('link', { name: canvas, exact: true })).toHaveAttribute(
+      'aria-current',
+      'page',
+    )
     await page.getByLabel('Project file to import').setInputFiles(`examples/${file}`)
     await expect(nodes(page)).toHaveCount(boxes)
     await page.getByRole('button', { name: 'Dismiss message' }).click()
