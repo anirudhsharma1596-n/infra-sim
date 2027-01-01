@@ -2,6 +2,7 @@ import { settings, valuesOf, type ParamDef, type Values } from '../../catalog/se
 import { setupOf } from '../../catalog/setup.ts'
 import type { ProjectNode } from '../../engine/project.ts'
 import { useDesignStore } from '../../store/designStore.ts'
+import { labCode } from '../../store/labStore.ts'
 import { NumberField } from '../NumberField.tsx'
 import { Source } from '../Source.tsx'
 
@@ -56,8 +57,19 @@ export function Settings({ node }: { node: ProjectNode }) {
   )
 }
 
+/** A cache that starts running your code takes it from the eviction lab. */
+async function takeLabCode(id: string) {
+  const code = await labCode('cache-eviction')
+  const { project, setCode } = useDesignStore.getState()
+  const node = project.nodes.find((other) => other.id === id)
+  if (node && node.code === undefined) setCode(id, code)
+}
+
 function Setting({ id, param, values }: { id: string; param: ParamDef; values: Values }) {
-  const set = (value: unknown) => useDesignStore.getState().setParam(id, param.key, value)
+  function set(value: unknown) {
+    useDesignStore.getState().setParam(id, param.key, value)
+    if (param.key === 'eviction' && value === 'own') void takeLabCode(id)
+  }
   const value = values[param.key]!
   const help = param.help && <span className="text-xs text-muted">{param.help}</span>
 

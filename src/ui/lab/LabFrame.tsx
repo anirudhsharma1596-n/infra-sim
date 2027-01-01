@@ -1,0 +1,113 @@
+// What every lab screen shares: the explanation on the left, and the code, its
+// Run button and the tests on the right.
+import { useEffect, type ReactNode } from 'react'
+import type { LabId } from '../../engine/labs/index.ts'
+import { useLabSlot, useLabStore } from '../../store/labStore.ts'
+import { button } from '../dock/styles.ts'
+import { PlainEditor } from '../editor/PlainEditor.tsx'
+
+const saveLabels = { saved: 'Saved', saving: 'Saving…', off: 'Not saved' }
+
+interface Props {
+  id: LabId
+  title: string
+  /** The function to write, as it is called. */
+  signature: string
+  /** The explanation and the picture. */
+  children: ReactNode
+}
+
+function Results({ id }: { id: LabId }) {
+  const { last, code, running } = useLabSlot(id)
+
+  return (
+    <div
+      aria-live="polite"
+      data-testid="lab-results"
+      className="relative max-h-1/2 shrink-0 overflow-y-auto border-t border-line p-3 text-sm"
+    >
+      {running && <p>Running…</p>}
+      {!running && !last && <p className="text-muted">Run your code to test it.</p>}
+      {!running && last && last.code !== code && (
+        <p className="mb-2 text-warn">⚠ Your code has changed since this run.</p>
+      )}
+      {!running && last?.kind === 'error' && (
+        <p className="text-fail">
+          ✗ {last.error.line ? `Line ${last.error.line}: ` : ''}
+          {last.error.message}
+        </p>
+      )}
+      {!running && last?.kind === 'stopped' && <p className="text-fail">✗ {last.why}</p>}
+      {!running && last?.kind === 'judged' && (
+        <>
+          <p className="mb-2 font-semibold">
+            {last.tests.filter((test) => test.passed).length} of {last.tests.length} tests pass
+          </p>
+          <ul className="flex flex-col gap-2">
+            {last.tests.map((test) => (
+              <li key={test.name} data-testid="lab-test">
+                <span className={test.passed ? 'text-pass' : 'text-fail'}>
+                  {test.passed ? '✓ Passes' : '✗ Fails'}
+                </span>{' '}
+                <strong>{test.name}</strong>
+                <p className="text-muted">{test.detail}</p>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+    </div>
+  )
+}
+
+export function LabFrame({ id, title, signature, children }: Props) {
+  const { code, saveState, running } = useLabSlot(id)
+  const { load, setCode, run } = useLabStore.getState()
+  const name = signature.slice(0, signature.indexOf('('))
+
+  useEffect(() => {
+    void load(id)
+  }, [load, id])
+
+  return (
+    <div className="flex min-w-0 flex-1 flex-col overflow-y-auto lg:flex-row lg:overflow-hidden">
+      <section
+        aria-labelledby="lab-title"
+        className="relative flex shrink-0 flex-col gap-3 p-4 text-sm lg:w-1/2 lg:overflow-y-auto"
+      >
+        <h2 id="lab-title" className="text-lg font-semibold">
+          {title}
+        </h2>
+        {children}
+      </section>
+
+      <section
+        aria-label="Your code"
+        className="flex shrink-0 flex-col border-t border-line bg-surface lg:w-1/2 lg:shrink lg:border-t-0 lg:border-l"
+      >
+        <div className="flex items-center gap-3 border-b border-line px-3 py-2 text-sm">
+          <code className="min-w-0 truncate">{signature}</code>
+          <span role="status" className="ml-auto text-xs whitespace-nowrap text-muted">
+            {saveState === 'off'
+              ? 'Not saved: this browser won’t store data'
+              : saveLabels[saveState]}
+          </span>
+          <button
+            type="button"
+            className={`${button} border-ink font-semibold`}
+            disabled={running || code === null}
+            onClick={() => void run(id)}
+          >
+            ▶ Run
+          </button>
+        </div>
+        <div className="h-72 lg:h-auto lg:min-h-0 lg:flex-1">
+          {code !== null && (
+            <PlainEditor key={id} label={`Code for ${name}`} value={code} onChange={(next) => setCode(id, next)} />
+          )}
+        </div>
+        <Results id={id} />
+      </section>
+    </div>
+  )
+}

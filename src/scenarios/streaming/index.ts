@@ -10,6 +10,10 @@ export const streaming: Scenario = {
   title: 'Streaming service',
   brief:
     'Build a video streaming service. Users log in, browse the catalog, play videos and get recommendations.',
+  requestNotes: [
+    '`/catalog` and `/recommend` go to the API gateway, with a token that is the user\'s name.',
+    '`/video/7` goes to the CDN.',
+  ],
 
   /** The starting design: just the users. */
   createProject(): Project {

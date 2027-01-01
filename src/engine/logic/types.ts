@@ -102,6 +102,10 @@ export interface Scenario {
   tests: ScenarioTest[]
   data: ScenarioData
   starterCode: Partial<Record<ComponentType, string>>
+  /** Starting code for an app server that a queue points to. */
+  consumerCode?: string
+  /** What the requests are, for the description. Text in `backticks` is code. */
+  requestNotes?: string[]
   load: ScenarioLoad
   /** What the learner should know about each component in this scenario. */
   notes: Partial<Record<ComponentType, string>>

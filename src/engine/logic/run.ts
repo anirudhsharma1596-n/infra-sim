@@ -134,6 +134,8 @@ async function runRequest(
   let error: CodeError | null = null
   let calls = 0
   let running = users.id
+  /** Messages put on queues, handed over once Users has an answer. */
+  const messages: { queue: Node; message: unknown; record: Call }[] = []
 
   const calledBy = (from: Node, to: string) =>
     job.design.edges.some((edge) => edge.from === from.id && edge.to === to)
@@ -224,6 +226,9 @@ async function runRequest(
       response = await forward(target, copy, record)
     } else {
       response = world.answer(target, copy, clock.now)
+      if (target.type === 'queue' && response.status === 202) {
+        messages.push({ queue: target, message: copy, record })
+      }
     }
     await clock.sleep(hopMs.value)
 
@@ -259,35 +264,56 @@ async function runRequest(
     return finish(null, 0)
   }
 
-  let answer: { response: SimResponse } | undefined
-  void call(users, entry.id, item.request, trace).then(
-    (response) => (answer = { response }),
-    (thrown) => {
-      error ??= { component: running, line: null, message: describeError(thrown) }
-      answer = { response: { status: 500, body: null } }
-    },
-  )
+  /** Runs a call, moving the clock on until it is answered, if it ever is. */
+  async function settle(from: Node, to: string, message: unknown, record: Call) {
+    let answer: SimResponse | undefined
+    void call(from, to, message, record).then(
+      (response) => (answer = response),
+      (thrown) => {
+        error ??= { component: running, line: null, message: describeError(thrown) }
+        answer = { status: 500, body: null }
+      },
+    )
 
-  let idle = 0
-  while (!answer && idle < MAX_IDLE_TURNS) {
-    await host.nextTurn()
-    if (!answer) idle = clock.advance() ? 0 : idle + 1
-  }
-  if (!answer) {
-    error ??= {
-      component: running,
-      line: null,
-      message: `${running} never answered. Is it waiting for something that never happens?`,
+    let idle = 0
+    while (!answer && idle < MAX_IDLE_TURNS) {
+      await host.nextTurn()
+      if (!answer) idle = clock.advance() ? 0 : idle + 1
     }
-    return finish(null, clock.now - start)
+    if (!answer) {
+      error ??= {
+        component: running,
+        line: null,
+        message: `${running} never answered. Is it waiting for something that never happens?`,
+      }
+    }
+    return answer
   }
+
+  /** Lets calls that nobody waited for finish. */
+  async function drain() {
+    do await host.nextTurn()
+    while (clock.advance())
+  }
+
+  const response = await settle(users, entry.id, item.request, trace)
+  if (!response) return finish(null, clock.now - start)
   const timeMs = clock.now - start
+  // Without counting their time.
+  await drain()
 
-  // Let calls that nobody waited for finish, without counting their time.
-  do await host.nextTurn()
-  while (clock.advance())
+  // A consumer may put messages on a further queue, which join the end.
+  for (let i = 0; i < messages.length; i++) {
+    const { queue, message, record } = messages[i]!
+    const consumer = job.design.edges.find((edge) => edge.from === queue.id)
+    // With nothing to take it, a message stays where it is.
+    if (!consumer) continue
+    running = queue.id
+    await settle(queue, consumer.to, message, record)
+    await drain()
+  }
 
-  return finish(answer.response, timeMs)
+  return finish(response, timeMs)
 }
 
 /** One request against a fresh set of components, for a load profile. */

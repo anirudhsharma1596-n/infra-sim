@@ -7,6 +7,7 @@ import { cdn } from './cdn.ts'
 import { database } from './database.ts'
 import { cassandra, mongodb, postgres } from './databases.ts'
 import { loadBalancer } from './loadBalancer.ts'
+import { payment, queue } from './messaging.ts'
 import { objectStorage } from './objectStorage.ts'
 import type { ComponentDef, ComponentType } from './types.ts'
 import { users } from './users.ts'
@@ -29,5 +30,7 @@ export const components: Record<ComponentType, ComponentDef> = {
   'vector-db': vectorDb,
   agent,
   tool,
+  queue,
+  payment,
   'virtual-network': virtualNetwork,
 }

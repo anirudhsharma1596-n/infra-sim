@@ -26,6 +26,10 @@ export const serviceMs: Record<ComponentType, Fact> = {
   // Their own code, with one whole vCPU.
   agent: guess(10),
   tool: guess(20),
+  // Putting one message on, or taking it off.
+  queue: guess(10),
+  // A card payment at another company.
+  payment: guess(1500),
 }
 
 /** Network time for a message to cross one arrow, in either direction. */

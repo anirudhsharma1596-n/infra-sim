@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { components } from '../../catalog/index.ts'
 import { isDatabase } from '../../catalog/types.ts'
+import { hasOwnPolicy } from '../../catalog/settings.ts'
 import { setupOf } from '../../catalog/setup.ts'
 import { displayName } from '../../engine/design.ts'
 import type { ProjectEdge, ProjectNode } from '../../engine/project.ts'
@@ -32,9 +33,14 @@ export function Inspector() {
   )
 }
 
+/** Text with the parts in `backticks` set as code. */
+function WithCode({ text }: { text: string }) {
+  return text.split('`').map((part, i) => (i % 2 ? <code key={i}>{part}</code> : part))
+}
+
 function Brief() {
   const project = useDesignStore((state) => state.project)
-  const { title, brief } = scenarioOf(project)
+  const { title, brief, requestNotes } = scenarioOf(project)
   const blank = project.scenarioId === 'blank'
 
   return (
@@ -48,13 +54,11 @@ function Brief() {
         </p>
       ) : (
         <ul className="flex list-disc flex-col gap-1 pl-4 text-muted">
-          <li>
-            <code>/catalog</code> and <code>/recommend</code> go to the API gateway, with a token
-            that is the user's name.
-          </li>
-          <li>
-            <code>/video/7</code> goes to the CDN.
-          </li>
+          {requestNotes?.map((note) => (
+            <li key={note}>
+              <WithCode text={note} />
+            </li>
+          ))}
         </ul>
       )}
       <h3 className={heading}>How to build</h3>
@@ -94,7 +98,7 @@ function NodeDetails({ node }: { node: ProjectNode }) {
       </div>
       <p>{help}</p>
 
-      {runtime === 'user-code' && (
+      {(runtime === 'user-code' || hasOwnPolicy(node)) && (
         <button
           type="button"
           className={`${button} self-start`}

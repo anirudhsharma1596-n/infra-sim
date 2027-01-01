@@ -12,6 +12,8 @@ export interface KeyTraffic {
   ttlSeconds: number | null
   /** How long ago the store was emptied, if it has had no time to fill. */
   warmSeconds?: number
+  /** What your own eviction code keeps, next to least recently used. 1 if left out. */
+  efficiency?: number
 }
 
 /** Keys of similar popularity, handled together to keep this quick. */
@@ -81,12 +83,13 @@ export function hitRatios(groups: KeyTraffic[], capacity: number): Map<string, n
 
   return new Map(
     used.map(({ traffic, keys }) => {
-      const { id, lookupsPerSecond, ttlSeconds, warmSeconds } = traffic
+      const { id, lookupsPerSecond, ttlSeconds, warmSeconds, efficiency = 1 } = traffic
       let ratio = 0
       for (const { count, share } of keys) {
         const rate = lookupsPerSecond * share
         if (rate <= 0 || time <= 0) continue
-        const stillThere = time === Infinity ? 1 : 1 - Math.exp(-rate * time)
+        const kept = time === Infinity ? 1 : 1 - Math.exp(-rate * time)
+        const stillThere = Math.min(1, kept * efficiency)
         const stillFresh =
           ttlSeconds === null ? 1 : (rate * ttlSeconds) / (1 + rate * ttlSeconds)
         // Since being emptied, a key is only there if it has been asked for.

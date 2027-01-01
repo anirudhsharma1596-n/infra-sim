@@ -48,6 +48,8 @@ const visitSchema: z.ZodType<Visit> = z.lazy(() =>
     key: z.string().optional(),
     via: z.string().optional(),
     blocked: z.boolean().optional(),
+    later: z.boolean().optional(),
+    failed: z.boolean().optional(),
   }),
 )
 
@@ -94,10 +96,20 @@ export const messageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('ready') }),
   z.object({ type: z.literal('enter'), test: z.number(), component: z.string() }),
   z.object({ type: z.literal('done'), runs: z.array(runSchema) }),
-  z.object({ type: z.literal('profiled'), profiles: z.array(profileSchema).max(20) }),
   z.object({
-    type: z.literal('sharded'),
-    owners: z.array(z.array(z.string().max(40)).max(1000)).max(20),
+    type: z.literal('profiled'),
+    profiles: z.array(profileSchema).max(20),
+    policies: z
+      .object({
+        efficiency: z.record(z.string(), z.number().min(0)),
+        errors: z.array(errorSchema).max(200),
+      })
+      .optional(),
+  }),
+  /** Each lab checks the shape of its own answers. */
+  z.object({
+    type: z.literal('labbed'),
+    answers: z.unknown(),
     error: errorSchema.nullable(),
   }),
   z.object({ type: z.literal('crashed'), message: z.string() }),

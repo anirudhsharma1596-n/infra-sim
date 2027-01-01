@@ -24,6 +24,10 @@ const cell = 'border-b border-line px-2 py-1'
 const missed = (result: LoadResult) =>
   Object.values(result.summary.types).filter((type) => !type.meets)
 
+/** Queues with work still waiting at the end. Requests can be quick all the same. */
+const behind = (result: LoadResult) =>
+  result.queues.filter((queue) => queue.left > 0 && queue.oldestS >= 5)
+
 export function LoadPanel() {
   const { running, latest, kept, failure, ranSignature, second } = useLoadStore()
   const project = useDesignStore((state) => state.project)
@@ -33,9 +37,12 @@ export function LoadPanel() {
   if (running) status = 'Running…'
   else if (latest) {
     const labels = missed(latest.result).map((type) => type.label)
+    const stuck = behind(latest.result).map((queue) => queue.component)
     status = labels.length
       ? `✗ Misses the targets for ${labels.join(' and ')}`
-      : '✓ Meets every target'
+      : stuck.length
+        ? `▲ Every request meets its target, but work is piling up in ${stuck.join(' and ')}`
+        : '✓ Meets every target'
     if (stale) status += '. Something has changed since, so run again.'
   }
 
@@ -157,8 +164,26 @@ function Results({ result }: { result: LoadResult }) {
         Errors must be under {percent(maxErrorRate)}. Latency counts answered
         requests only. All of this is an estimate from a model, not a measurement.
       </p>
+      <Queues result={result} />
       <Hits result={result} />
     </div>
+  )
+}
+
+/** How each queue kept up, which no request's latency shows. */
+function Queues({ result }: { result: LoadResult }) {
+  if (result.queues.length === 0) return null
+
+  return (
+    <ul className="flex flex-col gap-0.5" data-testid="queues">
+      {result.queues.map((queue) => (
+        <li key={queue.component}>
+          <code>{queue.component}</code>: at most <strong>{count(queue.peakBacklog)}</strong>{' '}
+          messages waiting, the longest for <strong>{count(queue.oldestS)} s</strong>.{' '}
+          {queue.left ? `${count(queue.left)} were left at the end.` : 'All were handled.'}
+        </li>
+      ))}
+    </ul>
   )
 }
 
@@ -176,6 +201,7 @@ function Hits({ result }: { result: LoadResult }) {
           , <code>{hit.key}</code>
           {hit.items && ` and other ${hit.items}`}: <strong>{percent(hit.ratio)}</strong> of lookups
           hit
+          {hit.own && ' with your eviction code (approximate)'}
         </li>
       ))}
     </ul>

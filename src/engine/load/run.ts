@@ -26,6 +26,12 @@ import type {
 } from './types.ts'
 
 const JOURNEYS = 1000
+/** Messages timed each second, to find how long one takes. */
+const TIMED_MESSAGES = 200
+/** A message not handled in this time is given out again, so nothing takes longer. */
+const VISIBILITY_MS = 30_000
+/** A message waiting this long is worth saying so. */
+const PILING_S = 5
 
 /** What a queue adds to a journey. */
 interface Wait {
@@ -63,9 +69,12 @@ const sidesOf = (model: NodeModel): Side[] =>
 
 const sum = (values: number[]) => values.reduce((a, b) => a + b, 0)
 
+const count = (value: number) => Math.round(value).toLocaleString('en-US')
+
 const laneCapacity = (lane: Lane) => lane.servers / (lane.serviceMs / 1000)
 
-function countVisits(root: Visit, partOf: PartOf): Map<string, number> {
+/** How often each component is called. What waits on a queue is counted apart. */
+function countVisits(visits: Visit[], partOf: PartOf): Map<string, number> {
   const counts = new Map<string, number>()
   const count = (key: string) => counts.set(key, (counts.get(key) ?? 0) + 1)
   const walk = (visit: Visit) => {
@@ -74,11 +83,44 @@ function countVisits(root: Visit, partOf: PartOf): Map<string, number> {
     if (!visit.blocked) {
       count(keyOf(visit.component, visit.side, partOf(visit.component, visit.key)))
     }
-    visit.stages.forEach((stage) => stage.forEach(walk))
+    if (!visit.later) visit.stages.forEach((stage) => stage.forEach(walk))
   }
-  // Users itself is the source, not a visit.
-  root.stages.forEach((stage) => stage.forEach(walk))
+  visits.forEach(walk)
   return counts
+}
+
+/** Users itself is the source, not a visit. */
+const called = (root: Visit) => root.stages.flat()
+
+/** One message a path leaves on a queue, and what handling it takes. */
+interface Job {
+  queue: string
+  consumer: Visit
+  /** How many queues lie between it and the user. */
+  depth: number
+  ok: boolean
+  counts: Map<string, number>
+}
+
+function jobsOf(root: Visit, partOf: PartOf): Job[] {
+  const jobs: Job[] = []
+  const walk = (visit: Visit, depth: number) => {
+    const below = visit.stages.flat()
+    if (!visit.later) return below.forEach((child) => walk(child, depth))
+    if (visit.rejected) return
+    for (const consumer of below) {
+      jobs.push({
+        queue: visit.component,
+        consumer,
+        depth,
+        ok: !consumer.failed && !consumer.rejected,
+        counts: countVisits([consumer], partOf),
+      })
+      walk(consumer, depth + 1)
+    }
+  }
+  walk(root, 0)
+  return jobs
 }
 
 /** The share of each variant, given what gets turned away and what hits. */
@@ -128,7 +170,8 @@ export function runLoad(input: LoadInput): LoadResult {
   const types = profiles.map((profile) => ({
     profile,
     share: mixTotal ? (traffic.mix[profile.name] ?? 0) / mixTotal : 0,
-    visits: profile.variants.map((variant) => countVisits(variant.root, partOf)),
+    visits: profile.variants.map((variant) => countVisits(called(variant.root), partOf)),
+    jobs: profile.variants.map((variant) => jobsOf(variant.root, partOf)),
     histogram: new Histogram(),
     offered: 0,
     errors: 0,
@@ -155,7 +198,9 @@ export function runLoad(input: LoadInput): LoadResult {
   /** The time a visit takes with no queues: itself, then each stage's slowest call. */
   function nominalMs(visit: Visit): number {
     if (visit.rejected) return 0
-    const ms = visit.stages.reduce(
+    // Putting a message on a queue doesn't wait for what becomes of it.
+    const waitedFor = visit.later ? [] : visit.stages
+    const ms = waitedFor.reduce(
       (total, stage) =>
         total +
         Math.max(
@@ -191,6 +236,60 @@ export function runLoad(input: LoadInput): LoadResult {
     }
   }
 
+  /** Queues, those nearest the user first, so that each is filled before it is emptied. */
+  const queues = (() => {
+    const depths = new Map<string, number>()
+    for (const { jobs } of types) {
+      for (const { queue, depth } of jobs.flat()) {
+        depths.set(queue, Math.max(depth, depths.get(queue) ?? 0))
+      }
+    }
+    return [...depths].sort((a, b) => a[1] - b[1]).map(([id]) => id)
+  })()
+
+  /** Messages waiting on each queue. */
+  const waitingOn = new Map<string, number>()
+  /** How long handling one message takes, going by the second before. */
+  const messageMs = new Map<string, number>()
+
+  /** Each kind of message a queue holds, by how often it is put there. */
+  function messagesOn(queue: string, parts: number[][]) {
+    return types.flatMap(({ share, jobs }, t) =>
+      jobs.flatMap((list, v) =>
+        list.flatMap((job) =>
+          job.queue === queue && share * parts[t]![v]! > 0
+            ? [{ job, weight: share * parts[t]![v]! }]
+            : [],
+        ),
+      ),
+    )
+  }
+
+  /** What a queue's consumer gets through in one second. */
+  function flowOf(id: string, incoming: number, parts: number[][]) {
+    const model = models[id]
+    const messages = messagesOn(id, parts)
+    const total = sum(messages.map((message) => message.weight))
+    const concurrency = model?.kind === 'queue' ? model.concurrency : 0
+    const capacity = concurrency / (Math.max(1, messageMs.get(id) ?? 1) / 1000)
+    const attempted = total ? Math.min((waitingOn.get(id) ?? 0) + incoming, capacity) : 0
+    const succeeded = sum(messages.map((item) => (item.job.ok ? item.weight : 0)))
+    return { messages, total, capacity, attempted, success: total ? succeeded / total : 0 }
+  }
+
+  const partsFor = (rejects: Map<string, number>, hits: Map<string, number>) =>
+    types.map(({ profile }) => variantShares(profile.variants, rejects, hits))
+
+  // Until messages have been timed, take each to need what it would with no waiting.
+  for (const queue of queues) {
+    const everything = types.map(({ jobs }) => jobs.map(() => 1))
+    const messages = messagesOn(queue, everything)
+    const done = messages.filter((item) => item.job.ok)
+    const timed = done.length ? done : messages
+    const ms = sum(timed.map((item) => nominalMs(item.job.consumer))) / (timed.length || 1)
+    messageMs.set(queue, ms + 2 * hopMs)
+  }
+
   /** Hit ratios for the lookups that reach each cache at these rates. */
   function hitsFor(
     rate: number,
@@ -224,6 +323,7 @@ export function runLoad(input: LoadInput): LoadResult {
         skew: audience.skew,
         ttlSeconds: longest(group, model),
         warmSeconds: second === undefined ? undefined : conditions.emptiedFor(group.holder, second),
+        efficiency: input.policies?.efficiency[group.id],
       })
     }
 
@@ -265,12 +365,21 @@ export function runLoad(input: LoadInput): LoadResult {
 
   function visitsAt(rate: number, rejects: Map<string, number>, hits: Map<string, number>) {
     const arrivals = new Map<string, number>()
-    for (const { profile, share, visits } of types) {
-      variantShares(profile.variants, rejects, hits).forEach((part, i) => {
-        for (const [key, times] of visits[i]!) {
-          arrivals.set(key, (arrivals.get(key) ?? 0) + rate * share * part * times)
-        }
-      })
+    const add = (counts: Map<string, number>, rate: number) => {
+      for (const [key, times] of counts) {
+        arrivals.set(key, (arrivals.get(key) ?? 0) + rate * times)
+      }
+    }
+    const parts = partsFor(rejects, hits)
+    types.forEach(({ share, visits }, t) => {
+      parts[t]!.forEach((part, v) => add(visits[v]!, rate * share * part))
+    })
+    // Then what the consumers do with the messages they are able to take.
+    for (const queue of queues) {
+      const flow = flowOf(queue, arrivals.get(keyOf(queue, 'read')) ?? 0, parts)
+      for (const { job, weight } of flow.messages) {
+        add(job.counts, (flow.attempted * weight) / flow.total)
+      }
     }
     return arrivals
   }
@@ -291,6 +400,12 @@ export function runLoad(input: LoadInput): LoadResult {
     const state = states.get(id)!
     const key = keyOf(id, side)
     const spread = arrivals.get(key) ?? 0
+
+    if (model.kind === 'queue') {
+      // A queue takes whatever is put on it.
+      const capacity = model.concurrency / ((messageMs.get(id) ?? 1000) / 1000)
+      return { asked: spread, rejected: 0, share: 0, parts: [], capacity, reaching: spread, lanes: [] }
+    }
 
     if (model.kind === 'limit' || model.kind === 'function') {
       // So many can run at once, and each holds its place until it has finished.
@@ -333,6 +448,7 @@ export function runLoad(input: LoadInput): LoadResult {
     }
 
     // A provider's rate limit turns requests away before they reach a server.
+    // (Only a pool of servers is left by now.)
     const limited = Math.max(0, spread - (model.maxRps ?? Infinity))
     const live = (spread - limited) * (1 - state.lost)
     const lanes = state.lanes.map((lane) => serve(key, lane, live * lane.share))
@@ -391,6 +507,85 @@ export function runLoad(input: LoadInput): LoadResult {
     return arrivals
   }
 
+  /** What is kept about each queue as the run goes on. */
+  const history = new Map(
+    queues.map((id) => [
+      id,
+      {
+        /** Messages put on by the end of each second, and handled so far. */
+        put: [] as number[],
+        handled: 0,
+        /** The first second whose messages aren't all handled. */
+        oldest: 0,
+        peak: 0,
+        oldestS: 0,
+        arrivals: 0,
+        capacity: Infinity,
+        piling: false,
+        left: 0,
+      },
+    ]),
+  )
+
+  /** Moves a queue on by one second, and returns what to show for it. */
+  function advanceQueue(id: string, incoming: number, parts: number[][]): NodeTick {
+    const flow = flowOf(id, incoming, parts)
+    const seen = history.get(id)!
+    const done = flow.attempted * flow.success
+    const left = Math.max(0, (waitingOn.get(id) ?? 0) + incoming - done)
+    // Less than half a message is the rounding of a model, not a message.
+    seen.left = left < 0.5 ? 0 : left
+    waitingOn.set(id, left)
+    seen.put.push((seen.put.at(-1) ?? 0) + incoming)
+    seen.handled += done
+    while (seen.oldest < second && seen.put[seen.oldest]! <= seen.handled + 0.5) seen.oldest++
+    const age = seen.left ? second - seen.oldest : 0
+
+    seen.peak = Math.max(seen.peak, seen.left)
+    seen.oldestS = Math.max(seen.oldestS, age)
+    seen.arrivals = Math.max(seen.arrivals, incoming)
+    if (seen.left) seen.capacity = Math.min(seen.capacity, flow.capacity * flow.success)
+    if (!seen.piling && age >= PILING_S) {
+      seen.piling = true
+      conditions.events.push({
+        second,
+        text: `Messages are piling up in ${name(id)}: ${count(seen.left)} are waiting.`,
+      })
+    } else if (seen.piling && !seen.left) {
+      seen.piling = false
+      conditions.events.push({ second, text: `${name(id)} has caught up.` })
+    }
+
+    return {
+      arrivals: incoming,
+      utilisation: flow.capacity > 0 ? incoming / flow.capacity : 0,
+      queue: seen.left,
+      rejected: 0,
+      oldestS: age,
+    }
+  }
+
+  /** Times a sample of each queue's messages, for the next second. */
+  function timeMessages(parts: number[][], sampled: Parameters<typeof journey>[1]) {
+    for (const queue of queues) {
+      const messages = messagesOn(queue, parts)
+      const done = messages.filter((item) => item.job.ok)
+      const timed = done.length ? done : messages
+      const total = sum(timed.map((item) => item.weight))
+      if (!total) continue
+      let ms = 0
+      for (let i = 0; i < TIMED_MESSAGES; i++) {
+        let pick = rng() * total
+        let index = 0
+        while (index < timed.length - 1 && (pick -= timed[index]!.weight) >= 0) index++
+        const { consumer } = timed[index]!.job
+        const hop = hopMs + crossing(queue, consumer.component)
+        ms += Math.min(2 * hop + journey(consumer, sampled, new Map()), VISIBILITY_MS)
+      }
+      messageMs.set(queue, ms / TIMED_MESSAGES)
+    }
+  }
+
   const duration = Math.max(1, Math.floor(traffic.durationS))
   let lastArrivals = new Map<string, number>()
   for (second = 0; second < duration; second++) {
@@ -419,6 +614,8 @@ export function runLoad(input: LoadInput): LoadResult {
       if (state.refused && state.refused.wanted > (refusal?.wanted ?? 0)) {
         refusal = { component: id, ...state.refused }
       }
+      // A queue is moved on below, once what can fail this second is known.
+      if (model.kind === 'queue') continue
       for (const side of sidesOf(model)) {
         const key = keyOf(id, side)
         const step = queueFor(id, model, side, arrivals)
@@ -473,6 +670,17 @@ export function runLoad(input: LoadInput): LoadResult {
       rejects.set(key, conditions.natDown(second) ? 1 : 0)
     }
 
+    const parts = partsFor(rejects, hits)
+    for (const id of queues) {
+      nodes[id] = advanceQueue(id, arrivals.get(keyOf(id, 'read')) ?? 0, parts)
+    }
+    // A queue nothing is ever put on still has its place on the canvas.
+    for (const [id, model] of Object.entries(models)) {
+      if (model.kind === 'queue') {
+        nodes[id] ??= { arrivals: 0, utilisation: 0, queue: 0, rejected: 0, oldestS: 0 }
+      }
+    }
+
     // Journeys, using this second's rejections.
     const runs = new Map<string, { total: number; count: number }>()
     const tickLatency = new Histogram()
@@ -511,6 +719,7 @@ export function runLoad(input: LoadInput): LoadResult {
       answered += offered * (1 - errorRate)
       failed += offered * errorRate
     }
+    timeMessages(parts, { waits, full, runs })
     for (const [id, { total, count }] of runs) runMs.set(id, total / count)
 
     ticks.push({
@@ -572,7 +781,7 @@ export function runLoad(input: LoadInput): LoadResult {
       spent.set(visit.component, (spent.get(visit.component) ?? 0) + ms)
     }
     let below = 0
-    for (const stage of visit.stages) {
+    for (const stage of visit.later ? [] : visit.stages) {
       let longest = 0
       for (const child of stage) {
         const hop = hopMs + crossing(visit.component, child.component)
@@ -626,6 +835,7 @@ export function runLoad(input: LoadInput): LoadResult {
         const entry = variant.root.stages[0]?.[0]
         if (entry && variant.ok) of(entry.component).toUsersKbPerS += perSecond * kb
 
+        // What waits on a queue is done in the end, so a month pays for it too.
         const walk = (visit: Visit) => {
           const item = of(visit.component)
           if (visit.side === 'write') item.writesPerS += perSecond
@@ -684,6 +894,21 @@ export function runLoad(input: LoadInput): LoadResult {
 
   const offered = sum(types.map((type) => type.offered))
 
+  const queueSummaries = [...history].map(([component, seen]) => ({
+    component,
+    peakBacklog: Math.round(seen.peak),
+    left: Math.round(seen.left),
+    oldestS: seen.oldestS,
+  }))
+  for (const [id, seen] of history) {
+    if (!seen.left) continue
+    conditions.events.push({
+      second: duration - 1,
+      text: `At the end ${count(seen.left)} messages were still waiting in ${name(id)}, the oldest for ${second - 1 - seen.oldest} s.`,
+    })
+  }
+  const behind = [...history].sort((a, b) => b[1].oldestS - a[1].oldestS)[0]
+
   return {
     ticks,
     summary: {
@@ -723,12 +948,24 @@ export function runLoad(input: LoadInput): LoadResult {
       key,
       items,
       ratio: busiest.hits.get(id) ?? 0,
+      ...(input.policies?.efficiency[id] !== undefined && { own: true }),
     })),
-    bottleneck: findBottleneck([...peaks.values()], slow, models, name, refusal),
+    bottleneck: findBottleneck(
+      [...peaks.values()],
+      slow,
+      models,
+      name,
+      refusal,
+      behind && behind[1].oldestS >= PILING_S
+        ? { component: behind[0], ...behind[1] }
+        : undefined,
+    ),
+    queues: queueSummaries,
     errors: [
       ...new Map(
-        profiles.flatMap(({ error }) =>
-          error ? [[`${error.component}|${error.line}|${error.message}`, error] as const] : [],
+        [...profiles.map(({ error }) => error), ...(input.policies?.errors ?? [])].flatMap(
+          (error) =>
+            error ? [[`${error.component}|${error.line}|${error.message}`, error] as const] : [],
         ),
       ).values(),
     ],

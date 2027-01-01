@@ -12,7 +12,7 @@ import { appearance, sendCompletions } from './setup.ts'
 
 function codeOf(project: Project, nodeId: string): string {
   const node = project.nodes.find((other) => other.id === nodeId)
-  return node ? codeFor(node, scenarioOf(project)) : ''
+  return node ? codeFor(node, scenarioOf(project), project) : ''
 }
 
 function targetsOf(nodeId: string) {

@@ -1,11 +1,11 @@
 // The consistent hashing lab: what the learner's shardFor is asked, and how the
-// answers are judged. The code itself is loaded by whoever calls this.
+// answers are judged.
+import { z } from 'zod'
 import { hash } from '../hash.ts'
-import type { CodeError } from '../logic/types.ts'
+import { defineLab, type LabFunction, type LabTest } from './types.ts'
 
 export { hash }
-
-export type ShardFor = (key: string, servers: string[]) => unknown
+export type { LabTest }
 
 export const SERVER_NAMES = ['A', 'B', 'C', 'D', 'E', 'F']
 export const MIN_SERVERS = 2
@@ -35,44 +35,6 @@ export const shardRuns = (): ShardRun[] => [
   { keys, servers: WITHOUT_B },
 ]
 
-export interface ShardJob {
-  kind: 'shards'
-  seed: number
-  code: string
-  runs: ShardRun[]
-}
-
-export interface ShardResult {
-  /** The server given for each key of each run. Empty when the code failed. */
-  owners: string[][]
-  error: CodeError | null
-}
-
-interface ShardHost {
-  load: (code: string) => ShardFor
-  lineOf: (error: unknown) => number | null
-  /** A run is starting, so a slow one can be told from a stuck one. */
-  onRun?: (index: number) => void
-}
-
-export function runShards(job: ShardJob, host: ShardHost): ShardResult {
-  try {
-    const shardFor = host.load(job.code)
-    const owners = job.runs.map((run, index) => {
-      host.onRun?.(index)
-      // A fresh list each time, so that changing it changes nothing.
-      return run.keys.map((key) => String(shardFor(key, [...run.servers])).slice(0, 40))
-    })
-    return { owners, error: null }
-  } catch (error) {
-    const message = error instanceof Error ? error.message : String(error)
-    return {
-      owners: [],
-      error: { component: 'shardFor', line: host.lineOf(error), message },
-    }
-  }
-}
-
 /** The answers by what was asked, each list in the order of `keys`. */
 export interface ShardAnswers {
   /** By number of servers. */
@@ -94,12 +56,6 @@ export const countsOf = (owners: string[], servers: string[]) =>
 
 export const movedBetween = (before: string[], after: string[]) =>
   before.filter((owner, i) => owner !== after[i]).length
-
-export interface LabTest {
-  name: string
-  passed: boolean
-  detail: string
-}
 
 const count = (value: number) => value.toLocaleString('en-US')
 
@@ -201,3 +157,27 @@ export function judge(answers: ShardAnswers): LabTest[] {
     })),
   ]
 }
+
+const answersSchema = z.object({
+  bySize: z.record(z.string(), z.array(z.string().max(40)).length(keys.length)),
+  askedBackwards: z.array(z.string().max(40)).length(keys.length),
+  withoutB: z.array(z.string().max(40)).length(keys.length),
+})
+
+function ask(load: () => LabFunction, onStep: (step: number) => void): ShardAnswers {
+  const shardFor = load()
+  const owners = shardRuns().map((run, index) => {
+    onStep(index)
+    // A fresh list each time, so that changing it changes nothing.
+    return run.keys.map((key) => String(shardFor(key, [...run.servers])).slice(0, 40))
+  })
+  return toAnswers(owners)
+}
+
+export const hashingLab = defineLab<ShardAnswers>({
+  entry: 'shardFor',
+  helpers: { hash },
+  ask,
+  schema: answersSchema.refine((answers) => sizes.every((size) => answers.bySize[size])),
+  judge,
+})

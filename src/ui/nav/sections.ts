@@ -7,6 +7,8 @@ export interface Section {
   /** Boxes to put on the canvas. */
   components?: ComponentType[]
   screens?: { route: Route; label: string }[]
+  /** A small heading over the screens, where a menu has boxes too. */
+  screensTitle?: string
 }
 
 export const sections: Section[] = [
@@ -19,21 +21,46 @@ export const sections: Section[] = [
       'app-server',
       'cache',
       'object-storage',
+      'queue',
+      'payment',
       'virtual-network',
     ],
   },
   { title: 'Databases', components: ['database', 'postgres', 'mongodb', 'cassandra'] },
-  { title: 'AI Infra', components: ['agent', 'ai-model', 'embedding-model', 'vector-db', 'tool'] },
+  {
+    title: 'AI Infra',
+    components: ['agent', 'ai-model', 'embedding-model', 'vector-db', 'tool'],
+    screensTitle: 'Training lessons',
+    screens: [
+      { route: 'sft', label: 'SFT' },
+      { route: 'dpo', label: 'DPO' },
+      { route: 'rlhf', label: 'RLHF' },
+    ],
+  },
   {
     title: 'System Design',
     screens: [
       { route: 'canvas', label: 'Streaming service' },
+      { route: 'shortener', label: 'URL shortener' },
+      { route: 'shop', label: 'Online shop' },
       { route: 'blank', label: 'Blank canvas' },
     ],
   },
   {
     title: 'Distributed Systems',
-    screens: [{ route: 'consistent-hashing', label: 'Consistent hashing' }],
+    screens: [
+      { route: 'consistent-hashing', label: 'Consistent hashing' },
+      { route: 'cache-eviction', label: 'Cache eviction' },
+      { route: 'rate-limiter', label: 'Rate limiter' },
+      { route: 'load-balancing', label: 'Load balancing' },
+    ],
   },
-  { title: 'DSA' },
+  {
+    title: 'DSA',
+    screens: [
+      { route: 'bloom-filter', label: 'Bloom filter' },
+      { route: 'autocomplete', label: 'Autocomplete' },
+      { route: 'top-k', label: 'Top K' },
+    ],
+  },
 ]

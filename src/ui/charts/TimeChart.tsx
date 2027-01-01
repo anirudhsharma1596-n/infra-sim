@@ -22,8 +22,11 @@ interface Props {
   data: Record<string, number | null>[]
   series: Series[]
   format: (value: number) => string
-  /** The second the canvas is showing. */
-  second: number
+  /** The second the canvas is showing, if a mark is wanted there. */
+  second?: number
+  /** What runs along the bottom: the data's key for it, and its name. */
+  x?: string
+  xName?: string
   height?: number
   max?: number
   /** Where to label the value axis, if not left to the library. */
@@ -39,6 +42,8 @@ export function TimeChart({
   series,
   format,
   second,
+  x = 'second',
+  xName = 'Second',
   height = 160,
   max,
   marks,
@@ -51,7 +56,7 @@ export function TimeChart({
         <LineChart data={data} margin={{ top: 8, right: 12, bottom: 0, left: 0 }}>
           <CartesianGrid stroke="var(--grid)" vertical={false} />
           <XAxis
-            dataKey="second"
+            dataKey={x}
             type="number"
             domain={['dataMin', 'dataMax']}
             allowDecimals={false}
@@ -68,7 +73,7 @@ export function TimeChart({
           />
           <Tooltip
             formatter={(value) => format(Number(value))}
-            labelFormatter={(label) => `Second ${String(label)}`}
+            labelFormatter={(label) => `${xName} ${String(label)}`}
             contentStyle={{ background: 'var(--surface)', border: '1px solid var(--line)' }}
             labelStyle={{ color: 'var(--ink)' }}
             itemStyle={{ color: 'var(--ink)' }}
@@ -93,7 +98,7 @@ export function TimeChart({
               label={{ value: limit.label, position: 'insideBottomRight', ...tick }}
             />
           )}
-          <ReferenceLine x={second} stroke="var(--muted)" />
+          {second !== undefined && <ReferenceLine x={second} stroke="var(--muted)" />}
           {series.map((item) => (
             <Line
               key={item.key}

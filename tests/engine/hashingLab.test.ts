@@ -2,29 +2,27 @@ import { describe, expect, it } from 'vitest'
 import {
   countsOf,
   hash,
-  judge,
   movedBetween,
-  runShards,
   SERVER_NAMES,
-  shardRuns,
-  toAnswers,
+  hashingLab,
+  judge as judgeAnswers,
+  type ShardAnswers,
 } from '../../src/engine/labs/hashing.ts'
+import { runLab } from '../../src/engine/labs/types.ts'
 import { solution } from '../../src/labs/hashing/solution.ts'
 import { starter } from '../../src/labs/hashing/starter.ts'
-import { lineOf, loadShardFor } from '../../src/sandbox/compile.ts'
+import { lineOf, loadLab } from '../../src/sandbox/compile.ts'
 
 const run = (code: string) =>
-  runShards(
-    { kind: 'shards', seed: 1, code, runs: shardRuns() },
-    { load: loadShardFor, lineOf: (error) => lineOf(error, 'lab') },
-  )
+  runLab(hashingLab, code, { load: loadLab, lineOf: (error) => lineOf(error, 'lab') })
 
 const answersFor = (code: string) => {
   const result = run(code)
   expect(result.error).toBeNull()
-  return toAnswers(result.owners)
+  return result.answers as ShardAnswers
 }
 
+const judge = (answers: ShardAnswers) => judgeAnswers(answers)
 const passed = (code: string) => judge(answersFor(code)).map((test) => test.passed)
 
 describe('the hash helper', () => {
@@ -117,7 +115,7 @@ describe('running the learner code', () => {
     const result = run('function shardFor(key, servers) {\n  return nothing[0]\n}')
 
     expect(result.error).toMatchObject({ line: 2, message: 'nothing is not defined' })
-    expect(result.owners).toEqual([])
+    expect(result.answers).toBeNull()
   })
 
   it('says when there is no shardFor', () => {

@@ -21,6 +21,7 @@ import {
   rds,
   s3,
   sla,
+  sqs,
   transfer,
 } from './facts/aws.ts'
 import * as engines from './facts/engines.ts'
@@ -841,6 +842,50 @@ const builders: Record<ProjectNode['type'], Builder> = {
 
   agent: onLambda('agent'),
   tool: onLambda('tool'),
+
+  queue: (values) => ({
+    model: {
+      kind: 'queue',
+      concurrency: values.concurrency as number,
+      serviceMs: serviceMs.queue.value,
+      spread: 0.3,
+    },
+    charges: [
+      {
+        kind: 'request',
+        what: 'Messages sent, received and deleted',
+        side: 'read',
+        tiers: sqs.tiers,
+        per: 1_000_000,
+        units: sqs.requestsPerMessage.value,
+        source: sqs.source,
+        estimate: false,
+      },
+    ],
+    promise: sla.sqs,
+    numbers: [
+      numbered(
+        'Price per million requests, first tier',
+        official(sqs.tiers[0]!.usd, sqs.source),
+        usd,
+      ),
+      numbered('Requests for each message', sqs.requestsPerMessage),
+      numbered('Largest message', sqs.maxMessageKb, (n) => `${count(n)} KB`),
+      numbered('Messages are kept for', sqs.keptDays, (n) => `${n} days`),
+      numbered('Time to handle a message before it is given out again', sqs.visibilityS, (n) => `${n} s`),
+      numbered('Messages being handled at once, at most', sqs.inFlight),
+      took(serviceMs.queue),
+      promised(sla.sqs),
+    ],
+  }),
+
+  // Another company's service: nothing to size, and no price of AWS's.
+  payment: () => ({
+    model: pool('payment', 10_000, 0.3, { queueMax: 10_000 }),
+    charges: [],
+    promise: null,
+    numbers: [took(serviceMs.payment)],
+  }),
 
   'virtual-network': (values) => {
     const gateways = values.nat === 'none' ? 0 : values.nat === 'one' ? 1 : Number(values.zones)

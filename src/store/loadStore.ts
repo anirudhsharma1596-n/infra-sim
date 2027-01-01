@@ -87,7 +87,9 @@ export const useLoadStore = create<LoadState>()((set, get) => {
       return failed('The load test stopped: the sandbox lost some results.')
     }
     try {
-      const result = await calculate(buildLoadInput(project, scenario, sandbox.profiles))
+      const result = await calculate(
+        buildLoadInput(project, scenario, sandbox.profiles, sandbox.policies),
+      )
       if (moved()) return set({ running: false })
       // Show the worst second if anything failed, else the busiest one, late
       // enough for queues to have built.

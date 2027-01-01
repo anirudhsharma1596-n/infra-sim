@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { componentTypes } from '../../src/catalog/types.ts'
-import { parseRoute } from '../../src/ui/nav/route.ts'
+import { labIds } from '../../src/engine/labs/index.ts'
+import { scenarioIds } from '../../src/scenarios/index.ts'
+import { canvasRoute, hrefOf, parseRoute } from '../../src/ui/nav/route.ts'
 import { sections } from '../../src/ui/nav/sections.ts'
 
 describe('the sidebar', () => {
@@ -29,7 +31,19 @@ describe('the address of a screen', () => {
   })
 
   it('opens the lab it names', () => {
-    expect(parseRoute('#/lab/consistent-hashing')).toBe('consistent-hashing')
+    for (const id of labIds) expect(parseRoute(`#/lab/${id}`)).toBe(id)
+  })
+
+  it('opens each challenge’s canvas', () => {
+    for (const id of scenarioIds) expect(parseRoute(hrefOf(canvasRoute(id)))).toBe(canvasRoute(id))
+    expect(canvasRoute('shop')).toBe('shop')
+    expect(canvasRoute('streaming')).toBe('canvas')
+  })
+
+  it('has a way to every lab and challenge from the sidebar', () => {
+    const listed = sections.flatMap((section) => section.screens ?? []).map((item) => item.route)
+
+    expect([...listed].sort()).toEqual([...scenarioIds.map(canvasRoute), ...labIds].sort())
   })
 
   it('opens the canvas for anything else', () => {

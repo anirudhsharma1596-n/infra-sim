@@ -1,0 +1,167 @@
+{
+  "version": 1,
+  "scenarioId": "shop",
+  "provider": "aws",
+  "seed": 1,
+  "nodes": [
+    {
+      "id": "users",
+      "type": "users",
+      "x": 0,
+      "y": 0,
+      "params": {
+        "aws": {},
+        "azure": {}
+      }
+    },
+    {
+      "id": "gateway",
+      "type": "api-gateway",
+      "x": 240,
+      "y": 0,
+      "params": {
+        "aws": {},
+        "azure": {}
+      },
+      "code": "async function handle(req, send, memory) {\n  if (!req.token) return { status: 401, body: 'Please log in' }\n  return await send('lb', req)\n}\n"
+    },
+    {
+      "id": "lb",
+      "type": "load-balancer",
+      "x": 480,
+      "y": 0,
+      "params": {
+        "aws": {},
+        "azure": {}
+      }
+    },
+    {
+      "id": "app",
+      "type": "app-server",
+      "x": 720,
+      "y": 0,
+      "params": {
+        "aws": {
+          "instances": 4,
+          "zones": "2"
+        },
+        "azure": {}
+      },
+      "code": "async function handle(req, send, memory) {\n  if (req.path === '/products' || req.path.startsWith('/product/')) {\n    const key = req.path === '/products' ? 'products' : 'product:' + req.path.split('/')[2]\n    const cached = await send('cache', { op: 'get', key })\n    if (cached.status === 200) return cached\n\n    const found = await send('db', { op: 'get', key })\n    if (found.status === 200) {\n      await send('cache', { op: 'set', key, value: found.body, ttlSeconds: 60 })\n    }\n    return found\n  }\n\n  if (req.path === '/cart') {\n    return await send('db', { op: 'put', key: 'cart:' + req.token, value: [req.item] })\n  }\n\n  if (req.path === '/order') {\n    const saved = await send('db', {\n      op: 'put',\n      key: 'order:' + req.token,\n      value: { item: req.item, status: 'waiting' },\n    })\n    if (saved.status !== 200) return saved\n\n    const queued = await send('queue', { user: req.token, item: req.item })\n    return queued.status === 202 ? { status: 202, body: 'Order received' } : queued\n  }\n\n  if (req.path === '/orders') {\n    return await send('db', { op: 'get', key: 'order:' + req.token })\n  }\n\n  return { status: 404, body: 'Not found' }\n}\n"
+    },
+    {
+      "id": "cache",
+      "type": "cache",
+      "x": 960,
+      "y": -120,
+      "params": {
+        "aws": {
+          "replicas": 1,
+          "zones": "2"
+        },
+        "azure": {}
+      }
+    },
+    {
+      "id": "db",
+      "type": "database",
+      "x": 1440,
+      "y": 0,
+      "params": {
+        "aws": {
+          "wcu": 1000
+        },
+        "azure": {}
+      }
+    },
+    {
+      "id": "queue",
+      "type": "queue",
+      "x": 960,
+      "y": 120,
+      "params": {
+        "aws": {
+          "concurrency": 300
+        },
+        "azure": {}
+      }
+    },
+    {
+      "id": "app2",
+      "type": "app-server",
+      "x": 1200,
+      "y": 120,
+      "params": {
+        "aws": {
+          "zones": "2"
+        },
+        "azure": {}
+      },
+      "code": "async function handle(order, send, memory) {\n  const paid = await send('pay', { op: 'charge', order: order.user, amount: 20 })\n  // Answering with the failure leaves the order on the queue, to be tried again.\n  if (paid.status !== 200) return paid\n\n  return await send('db', {\n    op: 'put',\n    key: 'order:' + order.user,\n    value: { item: order.item, status: 'paid' },\n  })\n}\n"
+    },
+    {
+      "id": "pay",
+      "type": "payment",
+      "x": 1440,
+      "y": 140,
+      "params": {
+        "aws": {},
+        "azure": {}
+      }
+    }
+  ],
+  "edges": [
+    {
+      "from": "users",
+      "to": "gateway"
+    },
+    {
+      "from": "gateway",
+      "to": "lb"
+    },
+    {
+      "from": "lb",
+      "to": "app"
+    },
+    {
+      "from": "app",
+      "to": "cache"
+    },
+    {
+      "from": "app",
+      "to": "db"
+    },
+    {
+      "from": "app",
+      "to": "queue"
+    },
+    {
+      "from": "queue",
+      "to": "app2"
+    },
+    {
+      "from": "app2",
+      "to": "pay"
+    },
+    {
+      "from": "app2",
+      "to": "db"
+    }
+  ],
+  "traffic": {
+    "rps": 2000,
+    "mix": {
+      "browse": 0.45,
+      "product": 0.3,
+      "cart": 0.15,
+      "order": 0.05,
+      "status": 0.05
+    },
+    "durationS": 60,
+    "pattern": "steady",
+    "averageRps": 500
+  },
+  "failures": [],
+  "requests": [],
+  "records": ""
+}

@@ -4,12 +4,27 @@ import { crossZoneMs, hopMs, timeoutMs } from '../../catalog/facts/latency.ts'
 import { networkOf, setupOf } from '../../catalog/setup.ts'
 import { displayName } from '../design.ts'
 import { designOf } from '../logic/job.ts'
+import { hasOwnPolicy } from '../../catalog/settings.ts'
+import { starter as emptyCache } from '../../labs/cache/starter.ts'
 import type { Scenario } from '../logic/types.ts'
 import type { Project } from '../project.ts'
-import type { LoadInput, ProfileJob, RequestProfile } from './types.ts'
+import type { LoadInput, PolicyResult, ProfileJob, RequestProfile } from './types.ts'
+
+/** The caches that run the learner's eviction code, and how much each holds. */
+function ownPolicies(project: Project) {
+  return project.nodes.filter(hasOwnPolicy).map((node) => {
+    const { model } = setupOf(project, node)
+    return {
+      id: node.id,
+      code: node.code ?? emptyCache,
+      capacity: model?.kind === 'pool' ? model.memoryItems : 0,
+    }
+  })
+}
 
 export function buildProfileJob(project: Project, scenario: Scenario): ProfileJob {
   const { data, load } = scenario
+  const caches = ownPolicies(project)
   return {
     kind: 'profile',
     seed: project.seed,
@@ -26,6 +41,9 @@ export function buildProfileJob(project: Project, scenario: Scenario): ProfileJo
       database: { ...data.database, ...load.data.database },
       storage: { ...data.storage, ...load.data.storage },
     },
+    ...(caches.length > 0 && {
+      policies: { caches, audience: load.audience, mix: project.traffic.mix },
+    }),
   }
 }
 
@@ -33,6 +51,7 @@ export function buildLoadInput(
   project: Project,
   scenario: Scenario,
   profiles: RequestProfile[],
+  policies?: PolicyResult,
 ): LoadInput {
   const { load } = scenario
   const setups = project.nodes.map((node) => ({ node, ...setupOf(project, node) }))
@@ -56,6 +75,7 @@ export function buildLoadInput(
     })),
     audience: load.audience,
     maxErrorRate: load.maxErrorRate,
+    ...(policies && { policies }),
     hopMs: hopMs.value,
     timeoutMs: load.giveUpMs ?? timeoutMs.value,
     failures: project.failures,

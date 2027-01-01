@@ -33,10 +33,13 @@ const inside: ComponentType[] = [
 /** Reached by a gateway endpoint. */
 const byEndpoint: ComponentType[] = ['database', 'object-storage']
 
-export function route({ nodes, network }: Design, from: string, to: string): Route {
+export function route(design: Design, from: string, to: string): Route {
+  const { nodes, network } = design
   const source = nodes.find((node) => node.id === from)
   const target = nodes.find((node) => node.id === to)
   if (!network?.appPrivate || !source || !target) return { ok: true }
+  // A consumer asks a queue for its messages, so it is the one that reaches out.
+  if (source.type === 'queue') return route(design, to, from)
 
   if (target.type === 'app-server' && !inside.includes(source.type)) {
     return {
