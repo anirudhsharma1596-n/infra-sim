@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { useChatStore, type Turn } from '../../store/chatStore.ts'
 import { count } from '../format.ts'
 import { Review } from './Review.tsx'
-import { button } from './styles.ts'
+import { button, primary } from '../buttons.ts'
 
 /** Things worth saying, one click each. */
 const SUGGESTIONS = ['My name is Sam.', 'What is my name?', 'I live in Pune.', 'Where do I live?']
@@ -53,7 +53,7 @@ export function ChatPanel() {
           <button
             key={suggestion}
             type="button"
-            className={`${button} text-xs`}
+            className="cursor-pointer rounded-full border border-tab-chat/40 bg-tab-chat/8 px-3 py-0.5 text-xs text-tab-chat enabled:hover:bg-tab-chat/15 disabled:opacity-45"
             disabled={running}
             onClick={() => void send(suggestion)}
           >
@@ -70,7 +70,7 @@ export function ChatPanel() {
           value={text}
           onChange={(event) => setText(event.target.value)}
         />
-        <button type="submit" className={`${button} border-ink font-semibold`} disabled={running}>
+        <button type="submit" className={primary} disabled={running}>
           Send
         </button>
         <button type="button" className={button} disabled={restart} onClick={restartServer}>

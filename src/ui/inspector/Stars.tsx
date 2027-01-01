@@ -1,3 +1,4 @@
+import { IconEye, IconStar, IconStarFilled } from '@tabler/icons-react'
 import { useMemo, useState } from 'react'
 import type { Scenario } from '../../engine/logic/types.ts'
 import { RECOVER_S } from '../../engine/stars.ts'
@@ -5,8 +6,7 @@ import { scenarioOf } from '../../scenarios/index.ts'
 import { useDesignStore } from '../../store/designStore.ts'
 import { useProgressStore } from '../../store/progressStore.ts'
 import { starsSignature, useStarsStore } from '../../store/starsStore.ts'
-import { Review } from '../dock/Review.tsx'
-import { button } from '../dock/styles.ts'
+import { button } from '../buttons.ts'
 import { count, money, percent, time } from '../format.ts'
 import { StarRow } from '../StarRow.tsx'
 import { Solution } from './Solution.tsx'
@@ -31,7 +31,7 @@ function goalsOf(scenario: Scenario, budgetUsd: number) {
 /** The three goals of a challenge, and how the design did. */
 export function Stars() {
   const project = useDesignStore((state) => state.project)
-  const { checking, last, failure } = useStarsStore()
+  const { last, failure } = useStarsStore()
   const kept = useProgressStore((state) => state.progress[project.scenarioId])
   const scenario = scenarioOf(project)
   const signature = useMemo(() => last && starsSignature(project), [last, project])
@@ -40,7 +40,7 @@ export function Stars() {
   const stale = last !== null && last.signature !== signature
 
   return (
-    <section aria-label="Stars" className="flex flex-col items-start gap-2">
+    <section aria-label="Stars" className="flex flex-col gap-2">
       <h3 className="text-xs font-semibold tracking-wide text-muted uppercase">
         {last ? `${last.result.stars} of 3 stars` : 'Three stars'}
       </h3>
@@ -54,11 +54,20 @@ export function Stars() {
         {goalsOf(scenario, scenario.budgetUsd).map(({ name, detail }, i) => {
           const check = last?.result.checks[i]
           const earned = check?.passed === true
+          const Star = earned ? IconStarFilled : IconStar
           return (
-            <li key={name} data-testid={`star-${i + 1}`} className="flex gap-2">
-              <span aria-hidden="true" className={earned ? '' : 'text-muted'}>
-                {earned ? '★' : '☆'}
-              </span>
+            <li
+              key={name}
+              data-testid={`star-${i + 1}`}
+              className={`flex gap-2 rounded-lg border p-2.5 ${
+                earned ? 'border-gold bg-gold/10' : 'border-line'
+              }`}
+            >
+              <Star
+                size={18}
+                aria-hidden="true"
+                className={`mt-0.5 shrink-0 ${earned ? 'text-gold-ink' : 'text-muted'}`}
+              />
               <div className="flex min-w-0 flex-col gap-1">
                 <p className="relative font-semibold">
                   {name}
@@ -85,32 +94,20 @@ export function Stars() {
           ⚠ {failure}
         </p>
       )}
-      <Review at="details" />
       <button
         type="button"
-        className={`${button} border-ink font-semibold`}
-        disabled={checking}
-        onClick={() => void useStarsStore.getState().check()}
-      >
-        {checking ? 'Checking…' : 'Check my stars'}
-      </button>
-      <button
-        type="button"
-        className={button}
+        className={`${button} self-start`}
         disabled={!kept?.tried}
         onClick={() => {
           useProgressStore.getState().sawSolution(project.scenarioId)
           setShowing(true)
         }}
       >
+        <IconEye size={16} aria-hidden="true" className="text-tab-coach" />
         Show solution
       </button>
       {!kept?.tried && <p className="text-muted">It opens after your first check.</p>}
       {showing && <Solution onClose={() => setShowing(false)} />}
-      <p className="text-xs text-muted">
-        Judged with this problem’s own traffic, not the Load tab’s. Settings that aren’t design
-        choices, such as data sizes, count at their defaults.
-      </p>
     </section>
   )
 }

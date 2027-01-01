@@ -10,6 +10,9 @@ interface DockState {
   open: boolean
   /** A line the editor should go to. */
   jump: { nodeId: string; line: number } | null
+  /** Whether the Load tab's settings are open, or null until the learner chooses. */
+  settings: boolean | null
+  showSettings: (open: boolean) => void
   show: (tab: Tab) => void
   toggle: () => void
   openCode: (nodeId: string, line?: number) => void
@@ -18,8 +21,11 @@ interface DockState {
 
 export const useDockStore = create<DockState>()((set) => ({
   tab: 'tests',
-  open: true,
+  // Closed until something in it is wanted, so the canvas has the room.
+  open: false,
   jump: null,
+  settings: null,
+  showSettings: (settings) => set({ settings }),
   show: (tab) => set({ tab }),
   toggle: () => set((state) => ({ open: !state.open })),
   openCode: (nodeId, line) => {
@@ -32,6 +38,10 @@ export const useDockStore = create<DockState>()((set) => ({
 // The chatbot opens on its chat, and no other canvas has one.
 useDesignStore.subscribe(({ project }, before) => {
   if (project.scenarioId === before.project.scenarioId) return
+  useDockStore.setState({ settings: null })
   if (project.scenarioId === 'chatbot') useDockStore.setState({ tab: 'chat', open: true })
-  else if (useDockStore.getState().tab === 'chat') useDockStore.setState({ tab: 'tests' })
+  // The app opened it for the chat, so it closes with the chat.
+  else if (useDockStore.getState().tab === 'chat') {
+    useDockStore.setState({ tab: 'tests', open: false })
+  }
 })

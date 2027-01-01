@@ -1,14 +1,24 @@
+import {
+  IconAdjustmentsHorizontal,
+  IconBroadcast,
+  IconChevronDown,
+  IconChevronUp,
+  IconPlayerPauseFilled,
+  IconPlayerPlayFilled,
+} from '@tabler/icons-react'
 import { assumed } from '../../catalog/facts/aws.ts'
 import { crossZoneMs, hopMs, timeoutMs } from '../../catalog/facts/latency.ts'
 import { setupOf } from '../../catalog/setup.ts'
 import { displayName } from '../../engine/design.ts'
 import type { LoadResult } from '../../engine/load/types.ts'
 import { errorText } from '../../engine/logic/judge.ts'
+import type { Project } from '../../engine/project.ts'
 import { scenarioOf } from '../../scenarios/index.ts'
 import { useDesignStore } from '../../store/designStore.ts'
 import { useDockStore } from '../../store/dockStore.ts'
 import { useLoadStore, type LoadRun } from '../../store/loadStore.ts'
 import { loadSignature } from '../../store/signature.ts'
+import { button, live as liveButton, run } from '../buttons.ts'
 import { describeSize } from '../describeSize.ts'
 import { count, money, nines, percent, time } from '../format.ts'
 import { Availability, CostResults } from './CostResults.tsx'
@@ -16,8 +26,8 @@ import { Failures } from './Failures.tsx'
 import { LiveRun } from './LiveRun.tsx'
 import { LoadCharts } from './LoadCharts.tsx'
 import { Review } from './Review.tsx'
-import { button } from './styles.ts'
 import { TrafficControls } from './TrafficControls.tsx'
+import { Verdict, type Tone } from './Verdict.tsx'
 
 const heading = 'text-xs font-semibold tracking-wide text-muted uppercase'
 const cell = 'border-b border-line px-2 py-1'
@@ -32,9 +42,13 @@ const behind = (result: LoadResult) =>
 export function LoadPanel() {
   const { running, latest, kept, failure, ranSignature, second, live } = useLoadStore()
   const project = useDesignStore((state) => state.project)
+  const chosen = useDockStore((state) => state.settings)
   const stale = latest !== null && ranSignature !== loadSignature(project)
+  // Results come first: the settings fold away once there is something to read.
+  const settings = chosen ?? !latest
 
   let status = 'Run the load test to see how your design copes with this traffic.'
+  let tone: Tone = 'none'
   if (running) status = 'Running…'
   else if (latest) {
     const labels = missed(latest.result).map((type) => type.label)
@@ -44,7 +58,11 @@ export function LoadPanel() {
       : stuck.length
         ? `▲ Every request meets its target, but work is piling up in ${stuck.join(' and ')}`
         : '✓ Meets every target'
-    if (stale) status += '. Something has changed since, so run again.'
+    tone = labels.length ? 'fail' : stuck.length ? 'warn' : 'pass'
+    if (stale) {
+      status += '. Something has changed since, so run again.'
+      tone = 'warn'
+    }
   }
 
   // While a run plays, it is all there is to see.
@@ -56,31 +74,53 @@ export function LoadPanel() {
     )
   }
 
+  const Chevron = settings ? IconChevronUp : IconChevronDown
+
   return (
     <div className="flex flex-col gap-3 p-3 text-sm">
-      <TrafficControls />
-      <Failures />
       <div className="flex flex-wrap items-center gap-2">
         <button
           type="button"
-          className={`${button} border-ink font-semibold`}
+          className={run}
           disabled={running}
           onClick={() => void useLoadStore.getState().run()}
         >
-          ▶ Run load test
+          <IconPlayerPlayFilled size={15} aria-hidden="true" />
+          Run load test
         </button>
         <button
           type="button"
-          className={button}
+          className={liveButton}
+          title="A live run plays 10 minutes, and you can change things on the way."
           disabled={running}
           onClick={() => void useLoadStore.getState().startLive()}
         >
-          ● Start live run
+          <IconBroadcast size={16} aria-hidden="true" />
+          Start live run
         </button>
-        <span className="text-xs text-muted">
-          A live run plays 10 minutes, and you can change things on the way.
+        <span className="ml-auto text-xs text-muted" data-testid="traffic-line">
+          {trafficLine(project)}
         </span>
+        <button
+          type="button"
+          className={button}
+          aria-expanded={settings}
+          onClick={() => useDockStore.getState().showSettings(!settings)}
+        >
+          <IconAdjustmentsHorizontal size={16} aria-hidden="true" className="text-tab-load" />
+          Traffic and failures
+          <Chevron size={15} aria-hidden="true" />
+        </button>
       </div>
+      {settings && (
+        <div className="flex flex-col gap-3 rounded-lg border border-line p-3">
+          <TrafficControls />
+          <Failures />
+          <p className="text-xs text-muted">
+            A live run plays 10 minutes, and you can change things on the way.
+          </p>
+        </div>
+      )}
       <Review />
       {failure && (
         <p role="alert" className="rounded-md border border-fail px-2 py-1.5">
@@ -88,9 +128,7 @@ export function LoadPanel() {
           {failure}
         </p>
       )}
-      <p aria-live="polite" className="font-medium">
-        {status}
-      </p>
+      <Verdict tone={tone}>{status}</Verdict>
       {latest && (
         <>
           {latest.live && (
@@ -99,9 +137,10 @@ export function LoadPanel() {
               Cost and availability are for your design as it is set up.
             </p>
           )}
-          <Events result={latest.result} />
+          <Headlines result={latest.result} />
           <Results result={latest.result} />
           <Compare latest={latest} kept={kept} />
+          <Events result={latest.result} />
           {!stale && <Playback result={latest.result} />}
           <LoadCharts result={latest.result} second={second} />
           {latest.result.cost && (
@@ -112,6 +151,41 @@ export function LoadPanel() {
       )}
       <Assumptions />
     </div>
+  )
+}
+
+/** The traffic and failures set up, in a line, for when their settings are folded. */
+function trafficLine({ traffic, failures }: Project) {
+  return [
+    `${count(traffic.rps)} requests/s`,
+    `${traffic.durationS} s`,
+    traffic.pattern,
+    failures.length === 1 && '1 failure',
+    failures.length > 1 && `${failures.length} failures`,
+  ]
+    .filter(Boolean)
+    .join(' · ')
+}
+
+/** The numbers worth seeing before anything else. */
+function Headlines({ result }: { result: LoadResult }) {
+  const { summary, cost } = result
+  const numbers = [
+    ['Slowest 1% (p99)', time(summary.p99Ms)],
+    ['Errors', percent(summary.errorRate)],
+    ['Answered a second', count(summary.throughput)],
+    ['Cost a month', cost ? money(cost.totalUsd) : '—'],
+  ]
+
+  return (
+    <dl className="grid grid-cols-[repeat(auto-fit,minmax(9rem,1fr))] gap-2" data-testid="headlines">
+      {numbers.map(([label, value]) => (
+        <div key={label} className="rounded-lg border border-line px-3 py-2">
+          <dt className="text-xs text-muted">{label}</dt>
+          <dd className="text-xl font-semibold">{value}</dd>
+        </div>
+      ))}
+    </dl>
   )
 }
 
@@ -138,24 +212,6 @@ function Results({ result }: { result: LoadResult }) {
 
   return (
     <div className="flex flex-col items-start gap-2" data-testid="load-results">
-      <p>
-        <strong>Bottleneck: </strong>
-        {result.bottleneck.text}
-      </p>
-      {result.errors.map((error) => (
-        <div key={errorText(error)} className="flex flex-wrap items-center gap-2">
-          <span>{errorText(error)}</span>
-          {error.line !== null && (
-            <button
-              type="button"
-              className={button}
-              onClick={() => useDockStore.getState().openCode(error.component, error.line!)}
-            >
-              Show {error.component}, line {error.line}
-            </button>
-          )}
-        </div>
-      ))}
       <div className="w-full overflow-x-auto">
         <table className="w-full text-left tabular-nums">
           <caption className="sr-only">
@@ -193,6 +249,24 @@ function Results({ result }: { result: LoadResult }) {
         Errors must be under {percent(maxErrorRate)}. Latency counts answered
         requests only. All of this is an estimate from a model, not a measurement.
       </p>
+      <p>
+        <strong>Bottleneck: </strong>
+        {result.bottleneck.text}
+      </p>
+      {result.errors.map((error) => (
+        <div key={errorText(error)} className="flex flex-wrap items-center gap-2">
+          <span>{errorText(error)}</span>
+          {error.line !== null && (
+            <button
+              type="button"
+              className={button}
+              onClick={() => useDockStore.getState().openCode(error.component, error.line!)}
+            >
+              Show {error.component}, line {error.line}
+            </button>
+          )}
+        </div>
+      ))}
       {result.tokens?.map(({ component, perRequest }) => (
         <p key={component} data-testid="tokens">
           <code>{component}</code> is sent about <strong>{count(perRequest)} tokens</strong> for
@@ -334,7 +408,12 @@ function Playback({ result }: { result: LoadResult }) {
   return (
     <div className="flex flex-wrap items-center gap-3">
       <button type="button" className={button} onClick={togglePlay}>
-        {playing ? '❚❚ Pause' : '▶ Play'}
+        {playing ? (
+          <IconPlayerPauseFilled size={14} aria-hidden="true" />
+        ) : (
+          <IconPlayerPlayFilled size={14} aria-hidden="true" />
+        )}
+        {playing ? 'Pause' : 'Play'}
       </button>
       <label className="flex min-w-0 flex-1 items-center gap-2">
         <span className="whitespace-nowrap">Canvas shows second {second}</span>

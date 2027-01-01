@@ -1,4 +1,5 @@
-import { useState } from 'react'
+import { IconBox, IconCode, IconHelpCircle, IconTarget, IconTrash } from '@tabler/icons-react'
+import { useRef, useState } from 'react'
 import { components } from '../../catalog/index.ts'
 import { isDatabase } from '../../catalog/types.ts'
 import { hasOwnPolicy } from '../../catalog/settings.ts'
@@ -8,33 +9,91 @@ import type { ProjectEdge, ProjectNode } from '../../engine/project.ts'
 import { scenarioOf } from '../../scenarios/index.ts'
 import { edgeId, useDesignStore } from '../../store/designStore.ts'
 import { useDockStore } from '../../store/dockStore.ts'
+import { useLayoutStore } from '../../store/layoutStore.ts'
 import { useLoadStore } from '../../store/loadStore.ts'
+import { usePanelStore } from '../../store/panelStore.ts'
+import { button, danger, primary } from '../buttons.ts'
 import { Review } from '../dock/Review.tsx'
+import { Resizer } from '../Resizer.tsx'
 import { describeSize } from '../describeSize.ts'
 import { count } from '../format.ts'
+import { Tab } from '../Tab.tsx'
 import { useLoadTick } from '../useLoadTick.ts'
 import { pythonMessage } from '../codeNames.ts'
 import { LiveActions } from './LiveActions.tsx'
 import { Settings } from './Settings.tsx'
 import { Stars } from './Stars.tsx'
 
-const button =
-  'cursor-pointer rounded-md border border-line px-2.5 py-1 hover:bg-page disabled:cursor-default disabled:opacity-40'
 const heading = 'text-xs font-semibold tracking-wide text-muted uppercase'
+
+/** How far the panel can be dragged, in pixels. */
+const NARROWEST = 240
+const WIDEST = 560
 
 export function Inspector() {
   const nodes = useDesignStore((state) => state.project.nodes)
   const selected = useDesignStore((state) => state.selectedNodes)
   const node = selected.length === 1 ? nodes.find((other) => other.id === selected[0]) : undefined
+  const panel = usePanelStore((state) => state.panel)
+  const show = usePanelStore((state) => state.show)
+  const shown = panel === 'box' && !node ? 'goals' : panel
+  const aside = useRef<HTMLElement>(null)
+  const width = useLayoutStore((state) => state.panelWidth)
 
   return (
     <aside
+      ref={aside}
       aria-label="Details"
-      className="flex w-56 shrink-0 flex-col gap-4 overflow-y-auto border-l border-line bg-surface p-3 text-sm lg:w-72"
+      // Kept within its limits if the window gets smaller.
+      style={width ? { width: `clamp(${NARROWEST}px, ${width}px, min(${WIDEST}px, 45vw))` } : {}}
+      className="relative flex w-60 shrink-0 flex-col border-l border-line bg-surface text-sm lg:w-80"
     >
-      {/* Here too, so it stays while the code it asks about is read. */}
-      {node && <Review at="details" />}
-      {node ? <NodeDetails key={node.id} node={node} /> : <Brief />}
+      <Resizer
+        edge="left"
+        label="Width of the right panel"
+        panel={aside}
+        min={NARROWEST}
+        max={() => Math.max(NARROWEST, Math.min(WIDEST, window.innerWidth * 0.45))}
+        onResize={(panelWidth) => useLayoutStore.getState().resize({ panelWidth })}
+      />
+      <div className="flex items-end gap-0.5 border-b border-line px-1.5 pt-1">
+        <Tab
+          tone="goals"
+          icon={<IconTarget size={16} />}
+          selected={shown === 'goals'}
+          onClick={() => show('goals')}
+        >
+          Goals
+        </Tab>
+        <Tab
+          tone="help"
+          icon={<IconHelpCircle size={16} />}
+          selected={shown === 'help'}
+          onClick={() => show('help')}
+        >
+          Help
+        </Tab>
+        {node && (
+          <Tab
+            tone="box"
+            icon={<IconBox size={16} />}
+            selected={shown === 'box'}
+            onClick={() => show('box')}
+          >
+            {displayName(node)}
+          </Tab>
+        )}
+      </div>
+      {/* One scrolling area for each, so one tab doesn't keep another's place. */}
+      <div
+        key={shown === 'box' ? node!.id : shown}
+        className="relative flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-3"
+      >
+        <Review at="details" />
+        {shown === 'goals' && <Goals />}
+        {shown === 'help' && <Help />}
+        {shown === 'box' && <NodeDetails node={node!} />}
+      </div>
     </aside>
   )
 }
@@ -44,37 +103,69 @@ function WithCode({ text }: { text: string }) {
   return text.split('`').map((part, i) => (i % 2 ? <code key={i}>{part}</code> : part))
 }
 
-function Brief() {
+/** What the challenge asks for, and how the design did. */
+function Goals() {
   const project = useDesignStore((state) => state.project)
   const { title, brief, requestNotes } = scenarioOf(project)
   const blank = project.scenarioId === 'blank'
 
   return (
     <>
-      <h2 className="text-base font-semibold">{title}</h2>
-      <p>{brief}</p>
+      <div className="flex flex-col gap-1">
+        <h2 className="text-base font-semibold">{title}</h2>
+        <p>{brief}</p>
+      </div>
       <Stars />
-      <h3 className={heading}>Requests</h3>
-      {blank ? (
-        <p className="text-muted">
-          Write them on the Requests tab: what is sent, how often and how fast the answer must be.
-        </p>
-      ) : (
-        <ul className="flex list-disc flex-col gap-1 pl-4 text-muted">
-          {requestNotes?.map((note) => (
-            <li key={note}>
-              <WithCode text={note} />
-            </li>
-          ))}
+      <section className="flex flex-col gap-1">
+        <h3 className={heading}>Requests</h3>
+        {blank ? (
+          <p className="text-muted">
+            Write them on the Requests tab: what is sent, how often and how fast the answer must be.
+          </p>
+        ) : (
+          <ul className="flex list-disc flex-col gap-1 pl-4 text-muted">
+            {requestNotes?.map((note) => (
+              <li key={note}>
+                <WithCode text={note} />
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+    </>
+  )
+}
+
+/** How to use the canvas, and how stars are judged. */
+function Help() {
+  const judged = useDesignStore((state) => scenarioOf(state.project).budgetUsd !== undefined)
+
+  return (
+    <>
+      <section className="flex flex-col gap-1">
+        <h3 className={heading}>How to build</h3>
+        <ul className="flex list-disc flex-col gap-2 pl-4 text-muted">
+          <li>Click a component on the left, or drag it onto the canvas.</li>
+          <li>An arrow means “calls”. Drag from a dot on one component onto another.</li>
+          <li>You can also select a component and use “Connect to”.</li>
+          <li>Select something and press Backspace to delete it.</li>
+          <li>Double-click a box marked “your code” to write its code.</li>
+          <li>Drag the edge of a panel to make it bigger or smaller.</li>
         </ul>
+      </section>
+      {judged && (
+        <section className="flex flex-col gap-1">
+          <h3 className={heading}>How stars are judged</h3>
+          <ul className="flex list-disc flex-col gap-2 pl-4 text-muted">
+            <li>Press “Check my stars” at the top. Each star needs the one before it.</li>
+            <li>The problem’s own traffic is used, not the Load tab’s.</li>
+            <li>
+              Settings that aren’t design choices, such as data sizes, count at their defaults.
+            </li>
+            <li>The solution opens after your first check.</li>
+          </ul>
+        </section>
       )}
-      <h3 className={heading}>How to build</h3>
-      <ul className="flex list-disc flex-col gap-2 pl-4 text-muted">
-        <li>Click a component on the left, or drag it onto the canvas.</li>
-        <li>An arrow means “calls”. Drag from a dot on one component onto another.</li>
-        <li>You can also select a component and use “Connect to”.</li>
-        <li>Select something and press Backspace to delete it.</li>
-      </ul>
     </>
   )
 }
@@ -111,6 +202,7 @@ function NodeDetails({ node }: { node: ProjectNode }) {
           className={`${button} self-start`}
           onClick={() => useDockStore.getState().openCode(node.id)}
         >
+          <IconCode size={16} aria-hidden="true" className="text-tab-code" />
           Edit its code
         </button>
       )}
@@ -162,7 +254,7 @@ function NodeDetails({ node }: { node: ProjectNode }) {
               ))}
             </select>
           </label>
-          <button type="submit" className={button} disabled={!target}>
+          <button type="submit" className={primary} disabled={!target}>
             Connect
           </button>
         </form>
@@ -177,7 +269,8 @@ function NodeDetails({ node }: { node: ProjectNode }) {
       )}
 
       {node.type !== 'users' && (
-        <button type="button" className={`${button} self-start`} onClick={() => remove([node.id], [])}>
+        <button type="button" className={`${danger} self-start`} onClick={() => remove([node.id], [])}>
+          <IconTrash size={16} aria-hidden="true" />
           Delete component
         </button>
       )}
@@ -238,7 +331,7 @@ function Connections({ title, empty, edges, end }: ConnectionsProps) {
                 <span>{label}</span>
                 <button
                   type="button"
-                  className={button}
+                  className={danger}
                   aria-label={`Remove connection ${end} ${label}`}
                   onClick={() => useDesignStore.getState().remove([], [edge])}
                 >

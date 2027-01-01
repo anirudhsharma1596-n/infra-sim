@@ -6,7 +6,7 @@ import type { Project, ProjectNode } from '../../engine/project.ts'
 import { solutions } from '../../scenarios/solutions.ts'
 import { useDesignStore } from '../../store/designStore.ts'
 import { FIT } from '../canvas/fit.ts'
-import { button } from '../dock/styles.ts'
+import { button, primary } from '../buttons.ts'
 
 const heading = 'text-xs font-semibold tracking-wide text-muted uppercase'
 
@@ -105,7 +105,7 @@ export function Solution({ onClose }: { onClose: () => void }) {
             </figure>
           )
         })}
-        <button type="button" className={`${button} border-ink font-semibold`} onClick={load}>
+        <button type="button" className={primary} onClick={load}>
           Load it onto the canvas
         </button>
         <p className="text-muted">Your own design comes back with Undo.</p>

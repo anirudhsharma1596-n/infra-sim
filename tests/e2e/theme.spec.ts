@@ -5,7 +5,7 @@ const background = (page: Page) =>
 
 test('a dark system setting gives a grey, not black, background', async ({ page }) => {
   await page.emulateMedia({ colorScheme: 'dark' })
-  await page.goto('/')
+  await page.goto('/#/streaming')
 
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
   expect(await background(page)).toBe('rgb(43, 43, 46)')

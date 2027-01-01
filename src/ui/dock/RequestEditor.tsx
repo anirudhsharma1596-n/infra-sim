@@ -9,7 +9,7 @@ import { parseBody, parseRecords } from '../../scenarios/blank/index.ts'
 import { useDesignStore } from '../../store/designStore.ts'
 import { FIT } from '../canvas/fit.ts'
 import { NumberField } from '../NumberField.tsx'
-import { button } from './styles.ts'
+import { button, danger, good } from '../buttons.ts'
 
 const input = 'rounded-md border border-line bg-surface px-2 py-1 text-sm text-ink'
 const labelled = 'flex flex-col gap-0.5 text-xs text-muted'
@@ -87,7 +87,7 @@ export function RequestEditor() {
         <h3 className={heading}>Requests</h3>
         <button
           type="button"
-          className={button}
+          className={good}
           onClick={add}
           disabled={requests.length >= MAX_REQUESTS}
         >
@@ -191,7 +191,7 @@ export function RequestEditor() {
             </label>
             <button
               type="button"
-              className={`${button} mt-4`}
+              className={`${danger} mt-4`}
               aria-label={`Remove request ${request.name}`}
               onClick={() => remove(index)}
             >

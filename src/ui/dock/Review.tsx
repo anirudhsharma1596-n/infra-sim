@@ -1,6 +1,6 @@
 import { useDockStore } from '../../store/dockStore.ts'
 import { useReviewStore, type Asker } from '../../store/reviewStore.ts'
-import { button } from './styles.ts'
+import { button, run } from '../buttons.ts'
 
 /** Asks before code from a file is run. */
 export function Review({ at = 'dock' }: { at?: Asker }) {
@@ -11,6 +11,8 @@ export function Review({ at = 'dock' }: { at?: Asker }) {
   return (
     <div
       role="alertdialog"
+      // It may be above where the panel is scrolled to.
+      ref={(box) => box?.scrollIntoView({ block: 'nearest' })}
       aria-labelledby="review-title"
       className="flex flex-col items-start gap-2 rounded-md border border-ink p-3"
     >
@@ -22,7 +24,7 @@ export function Review({ at = 'dock' }: { at?: Asker }) {
         before you run it. It runs sealed off from the network and from your saved work.
       </p>
       <div className="flex flex-wrap gap-2">
-        <button type="button" className={button} onClick={() => void approve()}>
+        <button type="button" className={run} onClick={() => void approve()}>
           Run it
         </button>
         <button

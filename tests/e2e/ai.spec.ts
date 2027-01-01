@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import { exampleProject } from '../../src/scenarios/blank/example.ts'
+import { open } from './open.ts'
 
 const nodes = (page: Page) => page.locator('.react-flow__node')
 const node = (page: Page, id: string) => page.locator(`.react-flow__node[data-id="${id}"]`)
@@ -8,7 +9,6 @@ const settings = (page: Page) => details(page).getByRole('region', { name: 'Sett
 const requests = (page: Page) => page.getByRole('region', { name: 'Requests' })
 const results = (page: Page) => page.getByTestId('load-results')
 const tab = (page: Page, name: string) => page.getByRole('button', { name, exact: true }).click()
-const open = (page: Page, name: string) => page.getByRole('link', { name }).click()
 
 async function openExample(page: Page) {
   await open(page, 'Blank canvas')
@@ -20,7 +20,7 @@ async function openExample(page: Page) {
 }
 
 async function runLoad(page: Page) {
-  await page.getByRole('button', { name: '▶ Run load test' }).click()
+  await page.getByRole('button', { name: 'Run load test' }).click()
   await expect(page.getByText('Running…')).toHaveCount(0)
   await expect(results(page)).toBeVisible()
 }
@@ -47,7 +47,7 @@ test.beforeEach(async ({ page }) => {
   page.on('console', (message) => {
     if (['error', 'warning'].includes(message.type())) problems.push(message.text())
   })
-  await page.goto('/')
+  await page.goto('/#/streaming')
   await expect(nodes(page)).toHaveCount(1)
 })
 
@@ -55,7 +55,7 @@ test.afterEach(() => expect(problems).toEqual([]))
 
 test('the example agent answers, and the path shows every call', async ({ page }) => {
   await openExample(page)
-  await page.getByRole('button', { name: '▶ Run requests' }).click()
+  await page.getByRole('button', { name: 'Run requests' }).click()
 
   await expect(page.getByText('2 of 2 passed')).toBeVisible()
   const first = page.getByTestId('test-ask')
@@ -124,7 +124,7 @@ test('requests you write are sent, checked and kept', async ({ page }) => {
   await details(page).getByRole('button', { name: 'Connect', exact: true }).click()
   await tab(page, 'Requests')
 
-  await page.getByRole('button', { name: '▶ Run requests' }).click()
+  await page.getByRole('button', { name: 'Run requests' }).click()
   await expect(page.getByText('2 of 2 passed')).toBeVisible()
   await expect(page.getByTestId('test-ask')).toContainText('Not written yet')
 
@@ -138,7 +138,7 @@ test('requests you write are sent, checked and kept', async ({ page }) => {
   await requests(page).getByLabel(/^Records/).fill('{ oops')
   await expect(requests(page)).toContainText('aren’t valid JSON')
 
-  await page.getByRole('button', { name: '▶ Run requests' }).click()
+  await page.getByRole('button', { name: 'Run requests' }).click()
   await expect(page.getByTestId('test-order-status')).toContainText('Expected status 201, got 200.')
   await expect(page.getByText('2 of 4 passed')).toBeVisible()
 
@@ -194,21 +194,10 @@ test('a blank canvas from a file opens there, and its code asks before running',
   await expect(page).toHaveURL(/#\/blank$/)
   await expect(nodes(page)).toHaveCount(8)
 
-  await page.getByRole('button', { name: '▶ Run requests' }).click()
+  await page.getByRole('button', { name: 'Run requests' }).click()
   await page.getByRole('alertdialog').getByRole('button', { name: 'Run it' }).click()
 
   await expect(page.getByText('2 of 2 passed')).toBeVisible()
   await open(page, 'Streaming service')
   await expect(nodes(page)).toHaveCount(1)
 })
-
-test('a box added from a lab goes to the canvas used last, and shows it', async ({ page }) => {
-  await open(page, 'Blank canvas')
-  await open(page, 'Consistent hashing')
-
-  await page.getByRole('button', { name: 'Add Agent' }).click()
-
-  await expect(page).toHaveURL(/#\/blank$/)
-  await expect(node(page, 'agent')).toBeVisible()
-})
-

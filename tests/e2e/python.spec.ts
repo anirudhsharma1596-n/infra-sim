@@ -1,16 +1,16 @@
 import { expect, test, type Page } from '@playwright/test'
 import { pythonSolution as cache } from '../../src/labs/cache/python.ts'
 import { pythonSolution as hashing } from '../../src/labs/hashing/python.ts'
+import { open } from './open.ts'
 
 const nodes = (page: Page) => page.locator('.react-flow__node')
 const node = (page: Page, id: string) => page.locator(`.react-flow__node[data-id="${id}"]`)
 const details = (page: Page) => page.getByRole('complementary')
 const language = (page: Page) => page.getByRole('combobox', { name: 'Language' })
 const editor = (page: Page, name: string) => page.getByRole('textbox', { name: `Code for ${name}` })
-const open = (page: Page, name: string) => page.getByRole('link', { name, exact: true }).click()
 const tab = (page: Page, name: string) => page.getByRole('button', { name, exact: true }).click()
 const labResults = (page: Page) => page.getByTestId('lab-results')
-const runLab = (page: Page) => page.getByRole('button', { name: '▶ Run', exact: true }).click()
+const runLab = (page: Page) => page.getByRole('button', { name: 'Run', exact: true }).click()
 
 let problems: string[]
 
@@ -20,7 +20,7 @@ test.beforeEach(async ({ page }) => {
   page.on('console', (message) => {
     if (['error', 'warning'].includes(message.type())) problems.push(message.text())
   })
-  await page.goto('/')
+  await page.goto('/#/streaming')
   await expect(nodes(page)).toHaveCount(1)
 })
 
@@ -57,10 +57,7 @@ for (const [canvas, file, boxes, passed] of [
   test(`the ${canvas.toLowerCase()} answer passes its tests in Python`, async ({ page }) => {
     await open(page, canvas)
     // Wait for its canvas: a file chosen while the screens change is lost.
-    await expect(page.getByRole('link', { name: canvas, exact: true })).toHaveAttribute(
-      'aria-current',
-      'page',
-    )
+    await expect(page.getByRole('navigation', { name: 'Breadcrumb' })).toContainText(canvas)
     await page.getByLabel('Project file to import').setInputFiles(`examples/${file}`)
     await expect(nodes(page)).toHaveCount(boxes)
     await page.getByRole('button', { name: 'Dismiss message' }).click()
@@ -68,7 +65,7 @@ for (const [canvas, file, boxes, passed] of [
     await language(page).selectOption('python')
 
     // Code from a file still needs a yes.
-    await page.getByRole('button', { name: '▶ Run tests' }).click()
+    await page.getByRole('button', { name: 'Run tests' }).click()
     await page.getByRole('alertdialog').getByRole('button', { name: 'Run it' }).click()
 
     await expect(page.getByText(passed ?? /(\d+) of \1 passed/)).toBeVisible()
@@ -86,7 +83,7 @@ test('a Python load test runs, and the hints are written for Python', async ({ p
   await expect(details(page)).toContainText("send('db', {'op': 'get', 'key': key})")
 
   await tab(page, 'Load')
-  await page.getByRole('button', { name: '▶ Run load test' }).click()
+  await page.getByRole('button', { name: 'Run load test' }).click()
   await page.getByRole('alertdialog').getByRole('button', { name: 'Run it' }).click()
   await expect(page.getByText('Running…')).toHaveCount(0, { timeout: 30_000 })
   await expect(page.getByTestId('load-results')).toContainText('p99')
@@ -146,7 +143,7 @@ test('a Cache box tries your Python eviction code', async ({ page }) => {
   await expect(editor(page, 'cache')).toContainText('def create_cache')
 
   await tab(page, 'Load')
-  await page.getByRole('button', { name: '▶ Run load test' }).click()
+  await page.getByRole('button', { name: 'Run load test' }).click()
   await page.getByRole('alertdialog').getByRole('button', { name: 'Run it' }).click()
   await expect(page.getByText('Running…')).toHaveCount(0, { timeout: 30_000 })
   const results = page.getByTestId('load-results')

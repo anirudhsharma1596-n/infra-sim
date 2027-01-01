@@ -1,4 +1,4 @@
-// Which menus in the sidebar are folded away. Kept while moving between screens.
+// Which menus of boxes are folded away. Kept while moving between screens.
 import { create } from 'zustand'
 
 interface NavState {

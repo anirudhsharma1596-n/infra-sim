@@ -1,11 +1,13 @@
 import { expect, test, type Page } from '@playwright/test'
+import { open } from './open.ts'
 
 const nodes = (page: Page) => page.locator('.react-flow__node')
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
 const stars = (page: Page) => page.getByRole('region', { name: 'Stars' })
 const star = (page: Page, number: number) => page.getByTestId(`star-${number}`)
-const menu = (page: Page, name: string) =>
-  page.getByRole('navigation', { name: 'Menu' }).getByRole('link', { name })
+const path = (page: Page) => page.getByRole('navigation', { name: 'Breadcrumb' })
+const card = (page: Page, name: string) => page.getByRole('link', { name, exact: true })
+const home = (page: Page) => page.getByRole('link', { name: 'System Sim' }).click()
 const solution = (page: Page) => page.getByRole('dialog', { name: 'One way to solve it' })
 
 async function checkStars(page: Page) {
@@ -42,7 +44,7 @@ test('shows the goals, and keeps the solution shut until a first check', async (
   await expect(star(page, 1)).toContainText('Tests 2, 3 and 5 fail.')
   await expect(star(page, 2)).toContainText('not checked')
   await expect(button(page, 'Show solution')).toBeEnabled()
-  await expect(menu(page, 'Chatbot forgets')).toContainText('0 of 3 stars')
+  await expect(path(page)).toContainText('0 of 3 stars')
   expect(await overflow(page)).toBeLessThanOrEqual(0)
 })
 
@@ -67,12 +69,13 @@ test('the solution can be read, loaded and undone, and its stars are marked', as
   await expect(page.getByText('Saved', { exact: true })).toBeVisible()
 
   await page.reload()
-  await expect(menu(page, 'Chatbot forgets')).toContainText('3 of 3 stars, after seeing the solution')
+  await expect(path(page)).toContainText('3 of 3 stars, after seeing the solution')
   await expect(button(page, 'Show solution')).toBeEnabled()
   // A better design once seen is not forgotten for a worse one.
   await checkStars(page)
   await expect(stars(page)).toContainText('0 of 3 stars')
-  await expect(menu(page, 'Chatbot forgets')).toContainText('3 of 3 stars')
+  await home(page)
+  await expect(card(page, 'Chatbot forgets')).toContainText('3 of 3 stars, after seeing the solution')
 })
 
 test('code from a file is asked about beside the button', async ({ page }) => {
@@ -90,7 +93,9 @@ test('code from a file is asked about beside the button', async ({ page }) => {
 
   await expect(stars(page)).toContainText('3 of 3 stars')
   await expect(stars(page)).not.toContainText('after seeing the solution')
-  await expect(menu(page, 'URL shortener')).toContainText('3 of 3 stars')
+  await home(page)
+  await expect(card(page, 'URL shortener')).toContainText('3 of 3 stars')
+  await expect(card(page, 'Online shop')).toContainText('0 of 3 stars')
 })
 
 test('the solution is shown in the language chosen', async ({ page }) => {
@@ -110,8 +115,11 @@ test('the solution is shown in the language chosen', async ({ page }) => {
 })
 
 test('the blank canvas has no stars', async ({ page }) => {
-  await menu(page, 'Blank canvas').click()
+  await open(page, 'Blank canvas')
 
-  await expect(page.getByRole('heading', { name: 'Requests' })).toBeVisible()
+  await expect(path(page)).toContainText('Blank canvas')
+  await expect(
+    page.getByRole('complementary').getByRole('heading', { name: 'Requests' }),
+  ).toBeVisible()
   await expect(stars(page)).toHaveCount(0)
 })

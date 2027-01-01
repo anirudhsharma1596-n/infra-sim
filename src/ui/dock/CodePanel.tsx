@@ -6,7 +6,7 @@ import { useDockStore } from '../../store/dockStore.ts'
 import { labCode } from '../../store/labStore.ts'
 import { CodeEditor } from '../editor/CodeEditor.tsx'
 import { LanguageSelect } from '../LanguageSelect.tsx'
-import { button } from './styles.ts'
+import { button } from '../buttons.ts'
 
 export function CodePanel() {
   const nodes = useDesignStore((state) => state.project.nodes)
@@ -35,7 +35,7 @@ export function CodePanel() {
             <button
               key={other.id}
               type="button"
-              className="cursor-pointer rounded-md border border-line px-2.5 py-1 hover:bg-page"
+              className={button}
               onClick={() => useDockStore.getState().openCode(other.id)}
             >
               {other.id}

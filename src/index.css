@@ -31,6 +31,23 @@
   --group-cloud: #2563eb;
   --group-databases: #0891b2;
   --group-ai: #be185d;
+  /* Buttons and tabs. The colour says what one does, and so do its words and
+     icon. Text on each is at least 4.5:1, on a 12% tint of itself too. */
+  --primary: #4f46e5;
+  --on-primary: #ffffff;
+  --go: #15803d;
+  --on-go: #ffffff;
+  --live: #be123c;
+  --on-live: #ffffff;
+  --gold: #fbbf24;
+  --on-gold: #3b2300;
+  --gold-ink: #a14d07;
+  --tab-chat: #be185d;
+  --tab-code: #1d4ed8;
+  --tab-tests: #166534;
+  --tab-load: #b23a0a;
+  --tab-coach: #6d28d9;
+  --tab-help: #0e6b85;
   /* Chart colours, checked for colour blindness and contrast. */
   --series-1: #257de0;
   --series-2: #f47230;
@@ -64,6 +81,21 @@
   --group-cloud: #4f8ff7;
   --group-databases: #00a888;
   --group-ai: #d95fc4;
+  --primary: #a5b4fc;
+  --on-primary: #1e1b4b;
+  --go: #6ee7a0;
+  --on-go: #052e16;
+  --live: #fda4af;
+  --on-live: #4c0519;
+  --gold: #fbbf24;
+  --on-gold: #3b2300;
+  --gold-ink: #fcd34d;
+  --tab-chat: #f9a8d4;
+  --tab-code: #93c5fd;
+  --tab-tests: #6ee7a0;
+  --tab-load: #fdba74;
+  --tab-coach: #c4b5fd;
+  --tab-help: #67e8f9;
   --series-1: #338ced;
   --series-2: #e76624;
   --series-3: #00a888;
@@ -89,6 +121,21 @@
   --color-group-cloud: var(--group-cloud);
   --color-group-databases: var(--group-databases);
   --color-group-ai: var(--group-ai);
+  --color-primary: var(--primary);
+  --color-on-primary: var(--on-primary);
+  --color-go: var(--go);
+  --color-on-go: var(--on-go);
+  --color-live: var(--live);
+  --color-on-live: var(--on-live);
+  --color-gold: var(--gold);
+  --color-on-gold: var(--on-gold);
+  --color-gold-ink: var(--gold-ink);
+  --color-tab-chat: var(--tab-chat);
+  --color-tab-code: var(--tab-code);
+  --color-tab-tests: var(--tab-tests);
+  --color-tab-load: var(--tab-load);
+  --color-tab-coach: var(--tab-coach);
+  --color-tab-help: var(--tab-help);
 }
 
 body {

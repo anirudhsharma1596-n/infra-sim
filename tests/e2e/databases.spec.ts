@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import { asFile, twoServerProject } from './twoServers.ts'
+import { openTraffic } from './open.ts'
 
 const nodes = (page: Page) => page.locator('.react-flow__node')
 const node = (page: Page, id: string) => page.locator(`.react-flow__node[data-id="${id}"]`)
@@ -28,15 +29,16 @@ const approve = (page: Page) =>
   page.getByRole('alertdialog').getByRole('button', { name: 'Run it' }).click()
 
 async function runLoad(page: Page) {
-  await page.getByRole('button', { name: '▶ Run load test' }).click()
+  await page.getByRole('button', { name: 'Run load test' }).click()
   await expect(page.getByText('Running…')).toHaveCount(0)
 }
 
 async function openLoad(page: Page) {
   await tab(page, 'Load')
-  await page.getByRole('button', { name: '▶ Run load test' }).click()
+  await page.getByRole('button', { name: 'Run load test' }).click()
   await approve(page)
   await expect(page.getByTestId('load-results')).toBeVisible()
+  await openTraffic(page)
 }
 
 let problems: string[]
@@ -47,7 +49,7 @@ test.beforeEach(async ({ page }) => {
   page.on('console', (message) => {
     if (['error', 'warning'].includes(message.type())) problems.push(message.text())
   })
-  await page.goto('/')
+  await page.goto('/#/streaming')
   await expect(nodes(page)).toHaveCount(1)
 })
 

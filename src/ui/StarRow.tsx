@@ -10,7 +10,7 @@ export function StarRow({ progress }: { progress: Progress }) {
     // Positioned, or the hidden label escapes a scrolling menu and stretches the page.
     <span className="relative flex items-center gap-1 font-normal" title={label}>
       <span aria-hidden="true" className="tracking-wider">
-        {'★'.repeat(best)}
+        <span className="text-gold-ink">{'★'.repeat(best)}</span>
         <span className="text-muted">{'☆'.repeat(3 - best)}</span>
       </span>
       {afterSolution && <IconEye aria-hidden="true" size={14} className="text-muted" />}

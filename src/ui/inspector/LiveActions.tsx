@@ -2,10 +2,9 @@ import { assumed } from '../../catalog/facts/aws.ts'
 import { settings } from '../../catalog/settings.ts'
 import { failureKinds, type FailureKind, type ProjectNode } from '../../engine/project.ts'
 import { useLoadStore } from '../../store/loadStore.ts'
+import { button, danger, good } from '../buttons.ts'
 import { failureTypes } from '../failureTypes.ts'
 
-const button =
-  'cursor-pointer rounded-md border border-line px-2.5 py-1 hover:bg-page disabled:cursor-default disabled:opacity-40'
 const heading = 'text-xs font-semibold tracking-wide text-muted uppercase'
 
 const actions: Record<FailureKind, string> = {
@@ -49,7 +48,7 @@ export function LiveActions({ node }: { node: ProjectNode }) {
           <>
             <button
               type="button"
-              className={button}
+              className={good}
               disabled={atMost}
               onClick={() => change({ kind: 'add-server', target: node.id })}
             >
@@ -69,7 +68,7 @@ export function LiveActions({ node }: { node: ProjectNode }) {
           <button
             key={kind}
             type="button"
-            className={button}
+            className={danger}
             disabled={
               once.includes(kind) &&
               live.failures.some(

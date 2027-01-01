@@ -19,7 +19,7 @@ async function connect(page: Page, from: string, to: string) {
 async function buildGateway(page: Page) {
   await add(page, 'API gateway')
   await connect(page, 'users', 'gateway')
-  await node(page, 'gateway').click()
+  await node(page, 'gateway').dblclick()
 }
 
 let problems: string[]
@@ -30,7 +30,7 @@ test.beforeEach(async ({ page }) => {
   page.on('console', (message) => {
     if (['error', 'warning'].includes(message.type())) problems.push(message.text())
   })
-  await page.goto('/')
+  await page.goto('/#/streaming')
   await expect(nodes(page)).toHaveCount(1)
 })
 
@@ -152,6 +152,6 @@ test('the editor suggests connected ids, keeps its own keys, and is saved', asyn
   await code.fill('// mine')
   await saved(page)
   await page.reload()
-  await node(page, 'gateway').click()
+  await node(page, 'gateway').dblclick()
   await expect(editor(page, 'gateway')).toContainText('// mine')
 })

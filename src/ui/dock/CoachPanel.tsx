@@ -7,7 +7,7 @@ import { useDesignStore } from '../../store/designStore.ts'
 import { useLoadStore } from '../../store/loadStore.ts'
 import { useRunStore } from '../../store/runStore.ts'
 import { Review } from './Review.tsx'
-import { button } from './styles.ts'
+import { danger, primary } from '../buttons.ts'
 
 export function CoachPanel() {
   const project = useDesignStore((state) => state.project)
@@ -42,7 +42,7 @@ export function CoachPanel() {
           <p>The {missing} haven’t run on this design yet, so there is more to find.</p>
           <button
             type="button"
-            className={`${button} border-ink font-semibold`}
+            className={primary}
             disabled={checking}
             onClick={() => void checkDesign()}
           >
@@ -69,7 +69,7 @@ export function CoachPanel() {
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
-              className={`${button} border-ink font-semibold`}
+              className={primary}
               disabled={asking}
               onClick={() => void ask(findings)}
             >
@@ -80,7 +80,7 @@ export function CoachPanel() {
                 <span role="status" className="text-muted">
                   {provider.name} is thinking… The first answer takes longer.
                 </span>
-                <button type="button" className={button} onClick={stop}>
+                <button type="button" className={danger} onClick={stop}>
                   Stop
                 </button>
               </>

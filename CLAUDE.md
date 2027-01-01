@@ -74,15 +74,17 @@ AI models are simulated with scripted answers: no API key, no cost, the same res
 
 ## How the menus and labs work
 
-- `src/ui/nav/sections.ts` lists the menus. Tests check that every component, lab and challenge
-  is in one.
+- `src/ui/nav/sections.ts` has the menus of boxes (`sections`) and the Problems page's cards
+  (`catalogue`). Tests check that every component is in a menu and every lab and challenge has a
+  card.
 - Each menu of boxes has an icon colour (`--group-*` in `src/index.css`) and each component a
   Tabler icon (`src/ui/ComponentIcon.tsx`). The colour goes on the icon only, because a box's
   border shows how it is coping under load.
-- The screen is in the address (`#/lab/<id>`, `#/shortener`, `#/shop`, `#/blank`; anything else
-  is the streaming canvas).
-- The canvases are the streaming service (`#/`), the URL shortener, the online shop, the
-  chatbot (listed under AI Infra, "Problems") and the blank one.
+- The app starts on the Problems page (`#/`, and anything it doesn't know). The screen is in the
+  address: canvases `#/streaming`, `#/shortener`, `#/shop`, `#/chatbot`, `#/blank`, labs
+  `#/lab/<id>`.
+- Only canvases have the menu of boxes, one line each. The way back is "Problems" or the title
+  in the header. Browser tests move between screens with `open` in `tests/e2e/open.ts`.
 - A lab is: a `defineLab` in `src/engine/labs` (what the code is asked and how it is judged,
   listed in `labs/index.ts`), a starter and answer in `src/labs`, a screen in `src/ui/lab`, and a
   line in `route.ts` and `sections.ts`. Lab code runs in the same sandbox and is saved apart from
@@ -108,6 +110,10 @@ AI models are simulated with scripted answers: no API key, no cost, the same res
   and the coach in the labs.
 - Three stars and Show solution on the four challenges are done (2027-01-01). No points or
   leaderboard for now.
+- Cleaner screens, in three steps (2027-01-01), are done: the Problems page and a menu of
+  boxes only; Goals and Help on the right, a new top bar, coloured tabs and buttons; the bottom
+  panel closed until needed, resizable panels, and results first on the Load tab. Nothing further
+  is agreed.
 - Left out of step 4: Raft and other consensus, running your sharding or rate-limit code inside
   boxes, and Azure.
 - Code can be written in JavaScript or Python, everywhere code is written (2027-01-01). Java and
@@ -131,6 +137,23 @@ AI models are simulated with scripted answers: no API key, no cost, the same res
   somewhere past 100 calls, and `[::-1]`, `[*a]`, `{**a}`, `match`, `dataclasses` and `bisect` are
   missing. If that gets in the way, Pyodide is the full Python, at about 14 MB.
 - Python gets 10 s before it is stopped (JavaScript 3 s): it is several times slower in the browser.
+
+## How buttons, tabs and the right panel work
+
+- Every button takes its classes from `src/ui/buttons.ts`, by what it does: `primary`, `run`,
+  `live`, `gold` (stars), `good` (adds or fixes), `danger`, and plain `button`. Don't add Tailwind
+  colour or border classes on top of one; make a new kind there.
+- Panel tabs are `src/ui/Tab.tsx`, each with its own icon colour. The colours are roles in
+  `src/index.css`, checked for contrast in both themes.
+- The right panel has Goals, Help and, when one box is selected, a tab for it
+  (`store/panelStore.ts`). "Check my stars" is in the top bar and switches to Goals.
+- Import and Export are in the top bar's ⋯ menu.
+- The bottom panel starts closed (the chatbot opens it for its chat). A box's code opens from
+  "Edit its code", the Code tab or a double click, not a single click.
+- Both panels are resized by `src/ui/Resizer.tsx`, by pointer or arrow keys; sizes are kept in
+  the browser (`store/layoutStore.ts`). The canvas keeps its centre when its size changes.
+- On the Load tab the verdict and results come first. Traffic and failures fold away once there
+  are results; browser tests unfold them with `openTraffic` in `tests/e2e/open.ts`.
 
 ## How challenges work
 

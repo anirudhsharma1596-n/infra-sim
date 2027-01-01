@@ -31,7 +31,7 @@ test.beforeEach(async ({ page }) => {
   page.on('console', (message) => {
     if (['error', 'warning'].includes(message.type())) problems.push(message.text())
   })
-  await page.goto('/')
+  await page.goto('/#/streaming')
   await expect(nodes(page)).toHaveCount(1)
 })
 
@@ -124,6 +124,7 @@ test('moves can be undone, whether dragged or made with arrow keys', async ({ pa
 test('an exported design can be imported again', async ({ page }) => {
   await add(page, 'CDN')
   await connectFromPanel(page, 'users', 'cdn')
+  await page.getByRole('button', { name: 'More' }).click()
   const [download] = await Promise.all([
     page.waitForEvent('download'),
     page.getByRole('button', { name: 'Export' }).click(),
