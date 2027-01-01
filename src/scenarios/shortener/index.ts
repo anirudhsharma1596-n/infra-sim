@@ -2,7 +2,7 @@ import type { Scenario } from '../../engine/logic/types.ts'
 import { DEFAULT_AVERAGE_RPS, type Project } from '../../engine/project.ts'
 import { data } from './data.ts'
 import { load } from './load.ts'
-import { starterCode } from './starter.ts'
+import { pythonStarterCode, starterCode } from './starter.ts'
 import { tests } from './tests.ts'
 
 export const shortener: Scenario = {
@@ -39,6 +39,7 @@ export const shortener: Scenario = {
   tests,
   data,
   starterCode,
+  python: { starterCode: pythonStarterCode },
   load,
   notes: {
     database: "It holds addresses as 'link:<code>'. 'link:docs' and 'link:news' are there already.",

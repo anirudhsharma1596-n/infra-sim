@@ -12,6 +12,7 @@ import { useLoadStore } from '../../store/loadStore.ts'
 import { describeSize } from '../describeSize.ts'
 import { count } from '../format.ts'
 import { useLoadTick } from '../useLoadTick.ts'
+import { pythonMessage } from '../codeNames.ts'
 import { Settings } from './Settings.tsx'
 
 const button =
@@ -115,7 +116,7 @@ function NodeDetails({ node }: { node: ProjectNode }) {
           <h3 className={heading}>Messages it understands</h3>
           {messages.map((message) => (
             <code key={message} className="text-xs">
-              send('{node.id}', {message})
+              send('{node.id}', {project.language === 'python' ? pythonMessage(message) : message})
             </code>
           ))}
           {note && <p className="text-muted">{note}</p>}

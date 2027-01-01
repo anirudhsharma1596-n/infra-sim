@@ -35,7 +35,8 @@ function distrustCode(project: Project): Project {
   const nodes = project.nodes.map((node) => {
     const copy = { ...node }
     delete copy.unreviewed
-    return copy.code === undefined ? copy : { ...copy, unreviewed: true }
+    const hasCode = copy.code !== undefined || copy.python !== undefined
+    return hasCode ? { ...copy, unreviewed: true } : copy
   })
   return { ...project, nodes }
 }

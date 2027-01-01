@@ -5,8 +5,10 @@ import { MIN_SERVERS, SERVER_NAMES, START_SERVERS } from '../engine/labs/hashing
 import { labs, type LabId } from '../engine/labs/index.ts'
 import type { LabTest } from '../engine/labs/types.ts'
 import type { CodeError } from '../engine/logic/types.ts'
-import { starters } from '../labs/index.ts'
+import type { Language } from '../engine/project.ts'
+import { starterFor } from '../labs/index.ts'
 import { runInSandbox, type SandboxResult } from '../sandbox/host.ts'
+import { useLanguageStore } from './languageStore.ts'
 import { readLab, saveLab } from './persistence.ts'
 
 export type LabRun = { code: string } & (
@@ -25,14 +27,19 @@ export interface LabSlot {
 
 const fresh: LabSlot = { code: null, saveState: 'saved', running: false, last: null }
 
+/** Each language has its own code and results. It is also the name it is saved under. */
+const slotKey = (id: LabId, language: Language) =>
+  language === 'python' ? (`${id}:python` as const) : id
+type SlotKey = ReturnType<typeof slotKey>
+
 interface LabState {
-  slots: Partial<Record<LabId, LabSlot>>
+  slots: Partial<Record<SlotKey, LabSlot>>
   /** The hashing lab: servers on screen, and how many there were before. */
   servers: number
   previous: number | null
-  load: (id: LabId) => Promise<void>
-  setCode: (id: LabId, code: string) => void
-  run: (id: LabId) => Promise<void>
+  load: (id: LabId, language: Language) => Promise<void>
+  setCode: (id: LabId, language: Language, code: string) => void
+  run: (id: LabId, language: Language) => Promise<void>
   resize: (by: 1 | -1) => void
 }
 
@@ -55,43 +62,52 @@ function reportOf(id: LabId, code: string, result: SandboxResult): LabRun {
 }
 
 export const useLabStore = create<LabState>()((set, get) => {
-  const slot = (id: LabId) => get().slots[id] ?? fresh
-  const change = (id: LabId, changes: Partial<LabSlot>) =>
-    set({ slots: { ...get().slots, [id]: { ...slot(id), ...changes } } })
+  const slot = (key: SlotKey) => get().slots[key] ?? fresh
+  const change = (key: SlotKey, changes: Partial<LabSlot>) =>
+    set({ slots: { ...get().slots, [key]: { ...slot(key), ...changes } } })
 
   return {
     slots: {},
     servers: START_SERVERS,
     previous: null,
 
-    load: async (id) => {
-      if (slot(id).code !== null) return
+    load: async (id, language) => {
+      const key = slotKey(id, language)
+      if (slot(key).code !== null) return
       try {
-        const saved = await readLab(id)
-        if (slot(id).code === null) change(id, { code: saved ?? starters[id] })
+        const saved = await readLab(key)
+        if (slot(key).code === null) change(key, { code: saved ?? starterFor(id, language) })
       } catch {
-        change(id, { code: starters[id], saveState: 'off' })
+        change(key, { code: starterFor(id, language), saveState: 'off' })
       }
     },
 
-    setCode: (id, code) => {
-      change(id, { code })
-      if (slot(id).saveState === 'off') return
-      change(id, { saveState: 'saving' })
-      saveLab(id, code).then(
+    setCode: (id, language, code) => {
+      const key = slotKey(id, language)
+      change(key, { code })
+      if (slot(key).saveState === 'off') return
+      change(key, { saveState: 'saving' })
+      saveLab(key, code).then(
         () => {
-          if (slot(id).code === code) change(id, { saveState: 'saved' })
+          if (slot(key).code === code) change(key, { saveState: 'saved' })
         },
-        () => change(id, { saveState: 'off' }),
+        () => change(key, { saveState: 'off' }),
       )
     },
 
-    run: async (id) => {
-      const { code, running } = slot(id)
+    run: async (id, language) => {
+      const key = slotKey(id, language)
+      const { code, running } = slot(key)
       if (code === null || running) return
-      change(id, { running: true })
-      const result = await runInSandbox({ kind: 'lab', lab: id, seed: 1, code })
-      change(id, { running: false, last: reportOf(id, code, result) })
+      change(key, { running: true })
+      const result = await runInSandbox({
+        kind: 'lab',
+        lab: id,
+        seed: 1,
+        code,
+        ...(language === 'python' && { language }),
+      })
+      change(key, { running: false, last: reportOf(id, code, result) })
     },
 
     resize: (by) => {
@@ -102,16 +118,21 @@ export const useLabStore = create<LabState>()((set, get) => {
   }
 })
 
-export const useLabSlot = (id: LabId) => useLabStore((state) => state.slots[id] ?? fresh)
+/** A lab in the language now picked. */
+export function useLabSlot(id: LabId) {
+  const language = useLanguageStore((state) => state.preferred)
+  return useLabStore((state) => state.slots[slotKey(id, language)] ?? fresh)
+}
 
 /** The code as it stands in a lab, whether or not that lab has been opened. */
-export async function labCode(id: LabId): Promise<string> {
-  const open = useLabStore.getState().slots[id]?.code
+export async function labCode(id: LabId, language: Language): Promise<string> {
+  const key = slotKey(id, language)
+  const open = useLabStore.getState().slots[key]?.code
   if (open !== undefined && open !== null) return open
   try {
-    return (await readLab(id)) ?? starters[id]
+    return (await readLab(key)) ?? starterFor(id, language)
   } catch {
-    return starters[id]
+    return starterFor(id, language)
   }
 }
 

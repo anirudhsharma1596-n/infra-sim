@@ -48,6 +48,8 @@ export function defineLab<Answers>(definition: LabDefinition<Answers>): Lab {
 
 export interface LabJob<Id extends string = string> {
   kind: 'lab'
+  /** JavaScript when left out. */
+  language?: 'python'
   lab: Id
   seed: number
   code: string

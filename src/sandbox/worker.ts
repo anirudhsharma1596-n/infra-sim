@@ -11,6 +11,8 @@ import type { LogicHost, LogicJob } from '../engine/logic/types.ts'
 import { createRng } from '../engine/rng.ts'
 import { lineOf, loadHandler, loadLab } from './compile.ts'
 import type { SandboxMessage } from './messages.ts'
+import { createPython, pythonName, type MicroPython } from './python.ts'
+import type { PythonFiles } from './pythonFiles.ts'
 
 /** Where the simulated clock starts, so Date.now() repeats from run to run. */
 const START = Date.UTC(2027, 0, 1)
@@ -26,40 +28,75 @@ const nextTurn = () =>
     channel.port2.postMessage(null)
   })
 
-self.onmessage = async (event: MessageEvent<LogicJob | ProfileJob | LabJob<LabId>>) => {
+/** Starts MicroPython from the files the app handed over. */
+async function startPython({ source, wasm }: PythonFiles, seed: number) {
+  const url = URL.createObjectURL(new Blob([source], { type: 'text/javascript' }))
+  const runtime = (await import(/* @vite-ignore */ url)) as {
+    loadMicroPython: (options: object) => Promise<MicroPython>
+  }
+  // It asks for its .wasm file, and this worker has no network, so hand it over.
+  const network = self.fetch
+  self.fetch = async () => new Response(wasm, { headers: { 'Content-Type': 'application/wasm' } })
+  try {
+    const mp = await runtime.loadMicroPython({
+      url: 'micropython.wasm',
+      heapsize: 16 * 1024 * 1024,
+    })
+    return createPython(mp, seed)
+  } finally {
+    self.fetch = network
+  }
+}
+
+type Job = (LogicJob | ProfileJob | LabJob<LabId>) & { python?: PythonFiles }
+
+self.onmessage = async (event: MessageEvent<Job>) => {
   const job = event.data
   const clock = new VirtualClock()
   // The same design and seed must give the same result.
   Math.random = createRng(job.seed)
   Date.now = () => START + clock.now
 
-  const host: LogicHost = {
-    clock,
-    nextTurn,
-    load: loadHandler,
-    lineOf,
-    onEnter: (test, component) => report({ type: 'enter', test, component }),
-  }
-
   try {
+    const python =
+      job.language === 'python' ? await startPython(job.python!, job.seed) : undefined
+    const load = python?.loadLab ?? loadLab
+    const host: LogicHost = {
+      clock,
+      nextTurn,
+      load: python?.loadHandler ?? loadHandler,
+      lineOf,
+      onEnter: (test, component) => report({ type: 'enter', test, component }),
+    }
+
     if (job.kind === 'lab') {
       const lab = labs[job.lab]
       const result = runLab(lab, job.code, {
-        load: loadLab,
+        load,
         lineOf: (error) => lineOf(error, 'lab'),
         onStep: (test) => report({ type: 'enter', test, component: lab.entry }),
       })
+      // The labs name the function the JavaScript way.
+      if (python && result.error) {
+        const { message } = result.error
+        result.error.message = message.replaceAll(lab.entry, pythonName(lab.entry))
+      }
       report({ type: 'labbed', ...result })
     } else if (job.kind === 'profile') {
       const profiles = await runProfile(job, host)
       const policies =
         job.policies &&
         tryPolicies(job, profiles, {
-          load: loadLab,
+          load,
           lineOf: (error) => lineOf(error, 'lab'),
           onStep: (test) =>
             report({ type: 'enter', test, component: job.policies!.caches[test]!.id }),
         })
+      if (python) {
+        for (const error of policies?.errors ?? []) {
+          error.message = error.message.replaceAll('createCache', pythonName('createCache'))
+        }
+      }
       report({ type: 'profiled', profiles, ...(policies && { policies }) })
     } else {
       report({ type: 'done', runs: await runLogic(job, host) })

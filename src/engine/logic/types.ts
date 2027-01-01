@@ -104,6 +104,8 @@ export interface Scenario {
   starterCode: Partial<Record<ComponentType, string>>
   /** Starting code for an app server that a queue points to. */
   consumerCode?: string
+  /** The same two in Python. */
+  python: Pick<Scenario, 'starterCode' | 'consumerCode'>
   /** What the requests are, for the description. Text in `backticks` is code. */
   requestNotes?: string[]
   load: ScenarioLoad
@@ -122,6 +124,8 @@ export interface NodeOptions {
 /** Everything a logic run needs, as plain data that can be sent to the sandbox. */
 export interface LogicJob {
   kind: 'tests'
+  /** JavaScript when left out. */
+  language?: 'python'
   seed: number
   design: {
     nodes: { id: string; type: ComponentType; code: string; options?: NodeOptions }[]

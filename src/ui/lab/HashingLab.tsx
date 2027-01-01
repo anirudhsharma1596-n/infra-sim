@@ -2,7 +2,7 @@ import { countsOf, keys, MIN_SERVERS, SERVER_NAMES, type ShardAnswers } from '..
 import { useAnswers, useLabStore } from '../../store/labStore.ts'
 import { button } from '../dock/styles.ts'
 import { KeyRing } from './KeyRing.tsx'
-import { LabFrame } from './LabFrame.tsx'
+import { FunctionName, LabFrame } from './LabFrame.tsx'
 import { Heading } from './parts.tsx'
 
 const count = (value: number) => value.toLocaleString('en-US')
@@ -103,7 +103,7 @@ export function HashingLab() {
         A hash ring avoids that. Servers sit at points round a circle, and a key belongs to the next
         point clockwise. Several points for each server even out the load.
       </p>
-      <p className="font-semibold">Your task: write shardFor so that all five tests pass.</p>
+      <p className="font-semibold">Your task: write <FunctionName>shardFor</FunctionName> so that all five tests pass.</p>
       <Spread />
     </LabFrame>
   )

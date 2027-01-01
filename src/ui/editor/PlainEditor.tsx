@@ -1,16 +1,17 @@
-import { javascript } from '@codemirror/lang-javascript'
 import { basicSetup, EditorView } from 'codemirror'
 import { useEffect, useRef } from 'react'
-import { appearance } from './setup.ts'
+import type { Language } from '../../engine/project.ts'
+import { appearance, syntaxOf } from './setup.ts'
 
 interface Props {
+  language: Language
   label: string
   /** The text to open with. Later changes come only from typing here. */
   value: string
   onChange: (value: string) => void
 }
 
-export function PlainEditor({ label, value, onChange }: Props) {
+export function PlainEditor({ language, label, value, onChange }: Props) {
   const container = useRef<HTMLDivElement>(null)
   const opening = useRef(value)
   const report = useRef(onChange)
@@ -25,7 +26,7 @@ export function PlainEditor({ label, value, onChange }: Props) {
       parent: container.current!,
       extensions: [
         basicSetup,
-        javascript(),
+        syntaxOf(language),
         appearance,
         EditorView.contentAttributes.of({ 'aria-label': label }),
         EditorView.updateListener.of((update) => {
@@ -34,7 +35,7 @@ export function PlainEditor({ label, value, onChange }: Props) {
       ],
     })
     return () => view.destroy()
-  }, [label])
+  }, [label, language])
 
   return <div ref={container} className="h-full overflow-hidden" />
 }

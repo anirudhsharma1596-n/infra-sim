@@ -158,7 +158,7 @@ function judge(answers: CacheAnswers): LabTest[] {
 
   let problem = ''
   if (!givesBack) problem = 'Set two keys, then got them back: they weren’t there.'
-  else if (!emptyWhenMissing) problem = 'A key that was never set must give undefined.'
+  else if (!emptyWhenMissing) problem = 'A key that was never set must give back nothing.'
   else if (!replaces) problem = 'Setting a key again must replace its value.'
   else if (wrong > 0) problem = `${count(wrong)} reads got another key’s value.`
 

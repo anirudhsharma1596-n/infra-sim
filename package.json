@@ -19,10 +19,12 @@
   "dependencies": {
     "@codemirror/autocomplete": "^6.20.4",
     "@codemirror/lang-javascript": "^6.2.5",
+    "@codemirror/lang-python": "^6.2.1",
     "@codemirror/language": "^6.13.1",
     "@codemirror/state": "^6.7.6",
     "@codemirror/view": "^6.44.5",
     "@lezer/highlight": "^1.2.5",
+    "@micropython/micropython-webassembly-pyscript": "^1.29.0-6",
     "@xyflow/react": "^13.1.0",
     "acorn": "^8.19.2",
     "codemirror": "^6.0.2",

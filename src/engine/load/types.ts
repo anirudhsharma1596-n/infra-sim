@@ -91,6 +91,8 @@ export interface ScenarioLoad {
 /** Everything a profile needs, as plain data that can be sent to the sandbox. */
 export interface ProfileJob {
   kind: 'profile'
+  /** JavaScript when left out. */
+  language?: 'python'
   seed: number
   design: {
     nodes: { id: string; type: ComponentType; code: string }[]

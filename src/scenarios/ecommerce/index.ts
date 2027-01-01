@@ -2,7 +2,7 @@ import type { Scenario } from '../../engine/logic/types.ts'
 import { DEFAULT_AVERAGE_RPS, type Project } from '../../engine/project.ts'
 import { data } from './data.ts'
 import { load } from './load.ts'
-import { consumerCode, starterCode } from './starter.ts'
+import { consumerCode, pythonConsumerCode, pythonStarterCode, starterCode } from './starter.ts'
 import { tests } from './tests.ts'
 
 export const shop: Scenario = {
@@ -42,6 +42,7 @@ export const shop: Scenario = {
   tests,
   data,
   starterCode,
+  python: { starterCode: pythonStarterCode, consumerCode: pythonConsumerCode },
   consumerCode,
   load,
   notes: {

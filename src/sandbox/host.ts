@@ -6,10 +6,15 @@ import type { LabJob, LabResult } from '../engine/labs/types.ts'
 import type { PolicyResult, ProfileJob, RequestProfile } from '../engine/load/types.ts'
 import type { LogicJob, RequestRun } from '../engine/logic/types.ts'
 import { messageSchema } from './messages.ts'
+import type { PythonFiles } from './pythonFiles.ts'
 
-export const TIMEOUT_MS = 3000
+/**
+ * How long code may go without getting anywhere. MicroPython, starting afresh for
+ * each run, is several times slower than the browser's own JavaScript.
+ */
+export const timeLimitMs = (language?: 'python') => (language === 'python' ? 10_000 : 3000)
 /** A load profile or a lab runs the code many times, so it has longer overall. */
-const LONG_LIMIT_MS = 20_000
+const longLimitMs = (language?: 'python') => (language === 'python' ? 60_000 : 20_000)
 const START_TIMEOUT_MS = 10_000
 
 /** No network at all. blob: is how the worker itself is loaded. */
@@ -41,9 +46,20 @@ export type SandboxResult =
   | { kind: 'timeout'; test?: number; component?: string }
   | { kind: 'crashed'; message: string }
 
-export function runInSandbox(
-  job: LogicJob | ProfileJob | LabJob<LabId>,
-): Promise<SandboxResult> {
+type Job = LogicJob | ProfileJob | LabJob<LabId>
+
+export async function runInSandbox(job: Job): Promise<SandboxResult> {
+  if (job.language !== 'python') return run(job)
+  // Fetched before the clock starts, so a slow download isn't taken for slow code.
+  try {
+    const { pythonFiles } = await import('./pythonFiles.ts')
+    return await run({ ...job, python: await pythonFiles() })
+  } catch (error) {
+    return { kind: 'crashed', message: `Python didn't load. ${String(error)}` }
+  }
+}
+
+function run(job: Job & { python?: PythonFiles }): Promise<SandboxResult> {
   // Long jobs are many short steps, each with its own time limit.
   const long = job.kind !== 'tests'
   return new Promise((resolve) => {
@@ -62,7 +78,8 @@ export function runInSandbox(
     let limit = 0
     const startTimer = () => {
       window.clearTimeout(timer)
-      timer = window.setTimeout(() => finish({ kind: 'timeout', ...where }), TIMEOUT_MS)
+      const ms = timeLimitMs(job.language)
+      timer = window.setTimeout(() => finish({ kind: 'timeout', ...where }), ms)
     }
 
     function finish(result: SandboxResult) {
@@ -85,7 +102,8 @@ export function runInSandbox(
       if (message.type === 'ready') {
         startTimer()
         if (long) {
-          limit = window.setTimeout(() => finish({ kind: 'timeout', ...where }), LONG_LIMIT_MS)
+          const ms = longLimitMs(job.language)
+          limit = window.setTimeout(() => finish({ kind: 'timeout', ...where }), ms)
         }
         // The frame's origin is opaque, so '*' is the only target it can have.
         frame.contentWindow!.postMessage({ runner, job }, '*')

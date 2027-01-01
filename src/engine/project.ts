@@ -4,6 +4,10 @@ import { connectionProblem } from './design.ts'
 
 const paramsSchema = z.record(z.string(), z.unknown())
 
+/** What code can be written in. JavaScript when a project doesn't say. */
+export const languages = ['javascript', 'python'] as const
+export type Language = (typeof languages)[number]
+
 const nodeSchema = z.object({
   /** Readable, because user code calls components by id. */
   id: z.string().regex(/^[a-z][a-z0-9-]{0,39}$/i),
@@ -14,6 +18,8 @@ const nodeSchema = z.object({
   params: z.object({ aws: paramsSchema, azure: paramsSchema }),
   /** Only present once the learner has changed the starting code. */
   code: z.string().max(100_000).optional(),
+  /** The same in Python. Each language keeps its own. */
+  python: z.string().max(100_000).optional(),
   /** The code came from a file and hasn't been approved to run. */
   unreviewed: z.boolean().optional(),
 })
@@ -68,6 +74,8 @@ const projectSchema = z.object({
   version: z.literal(1),
   scenarioId: z.string(),
   provider: z.enum(['aws', 'azure']),
+  /** Which of the two kinds of code runs. */
+  language: z.enum(languages).optional(),
   seed: z.number().int(),
   nodes: z.array(nodeSchema).max(200),
   edges: z.array(z.object({ from: z.string(), to: z.string() })).max(1000),
