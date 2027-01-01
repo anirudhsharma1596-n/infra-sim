@@ -4,6 +4,7 @@ import { components } from '../../catalog/index.ts'
 import type { ComponentType, Provider } from '../../catalog/types.ts'
 import { displayName } from '../../engine/design.ts'
 import type { NodeTick } from '../../engine/load/types.ts'
+import { ComponentIcon } from '../ComponentIcon.tsx'
 import { loadLevel } from '../loadLevel.ts'
 
 export type CanvasNode = Node<
@@ -26,7 +27,7 @@ export const ComponentNode = memo(function ComponentNode({
 
   return (
     <div
-      className={`relative flex h-full flex-col justify-center rounded-lg border bg-surface px-3 text-ink ${
+      className={`relative flex h-full items-center gap-1.5 rounded-lg border bg-surface px-2 text-ink ${
         level?.border ?? border
       } ${level && selected ? 'ring-1 ring-ink' : ''}`}
     >
@@ -41,13 +42,18 @@ export const ComponentNode = memo(function ComponentNode({
           your code
         </span>
       )}
-      <span className="truncate text-sm font-semibold">
-        {displayName({ id, type: componentType })}
-      </span>
-      {componentType !== 'users' && (
-        <span className="truncate text-xs text-muted">{components[componentType].name[provider]}</span>
-      )}
-      <code className="truncate text-xs text-muted">{id}</code>
+      <ComponentIcon type={componentType} size="box" />
+      <div className="flex min-w-0 flex-col">
+        <span className="truncate text-sm font-semibold">
+          {displayName({ id, type: componentType })}
+        </span>
+        {componentType !== 'users' && (
+          <span className="truncate text-xs text-muted">
+            {components[componentType].name[provider]}
+          </span>
+        )}
+        <code className="truncate text-xs text-muted">{id}</code>
+      </div>
       {level && (
         <span
           className={`absolute -bottom-2 left-2 rounded border border-line bg-surface px-1 text-[10px] font-semibold whitespace-nowrap ${level.text}`}

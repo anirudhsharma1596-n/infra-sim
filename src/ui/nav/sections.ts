@@ -2,10 +2,15 @@
 import type { ComponentType } from '../../catalog/types.ts'
 import type { Route } from './route.ts'
 
+/** Which colour a box's icon has. Users is in no menu. */
+export type Group = 'users' | 'cloud' | 'databases' | 'ai'
+
 export interface Section {
   title: string
   /** Boxes to put on the canvas. */
   components?: ComponentType[]
+  /** The colour of those boxes' icons. */
+  group?: Group
   screens?: { route: Route; label: string }[]
   /** A small heading over the screens, where a menu has boxes too. */
   screensTitle?: string
@@ -14,6 +19,7 @@ export interface Section {
 export const sections: Section[] = [
   {
     title: 'Cloud',
+    group: 'cloud',
     components: [
       'api-gateway',
       'cdn',
@@ -26,9 +32,14 @@ export const sections: Section[] = [
       'virtual-network',
     ],
   },
-  { title: 'Databases', components: ['database', 'postgres', 'mongodb', 'cassandra'] },
+  {
+    title: 'Databases',
+    group: 'databases',
+    components: ['database', 'postgres', 'mongodb', 'cassandra'],
+  },
   {
     title: 'AI Infra',
+    group: 'ai',
     components: ['agent', 'ai-model', 'embedding-model', 'vector-db', 'tool'],
     screensTitle: 'Training lessons',
     screens: [
@@ -64,3 +75,6 @@ export const sections: Section[] = [
     ],
   },
 ]
+
+export const groupOf = (type: ComponentType): Group =>
+  sections.find((section) => section.components?.includes(type))?.group ?? 'users'

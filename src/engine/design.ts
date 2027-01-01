@@ -5,7 +5,7 @@ import type { ComponentType } from '../catalog/types.ts'
 import type { Project, ProjectEdge, ProjectNode } from './project.ts'
 
 /** Size of a component on the canvas. */
-export const NODE_WIDTH = 168
+export const NODE_WIDTH = 200
 export const NODE_HEIGHT = 72
 
 export interface Point {

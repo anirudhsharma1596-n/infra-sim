@@ -3,10 +3,11 @@ import type { ComponentType } from '../../catalog/types.ts'
 import { useDesignStore } from '../../store/designStore.ts'
 import { useNavStore } from '../../store/navStore.ts'
 import { DRAG_TYPE } from '../canvas/dragType.ts'
+import { ComponentIcon } from '../ComponentIcon.tsx'
 import { hrefOf, useRoute } from './route.ts'
 import { sections } from './sections.ts'
 
-const item = 'flex flex-col items-start rounded-md border border-line px-3 py-1.5 text-left'
+const item = 'flex rounded-md border border-line py-1.5 text-left'
 
 export function Sidebar({ onAdd }: { onAdd: (type: ComponentType) => void }) {
   const provider = useDesignStore((state) => state.project.provider)
@@ -39,10 +40,13 @@ export function Sidebar({ onAdd }: { onAdd: (type: ComponentType) => void }) {
                   event.dataTransfer.setData(DRAG_TYPE, type)
                   event.dataTransfer.effectAllowed = 'copy'
                 }}
-                className={`${item} cursor-grab hover:bg-page`}
+                className={`${item} cursor-grab items-center gap-2 px-2 hover:bg-page`}
               >
-                <span className="text-sm font-medium">{components[type].label}</span>
-                <span className="text-xs text-muted">{components[type].name[provider]}</span>
+                <ComponentIcon type={type} size="menu" />
+                <span className="flex min-w-0 flex-col">
+                  <span className="text-sm font-medium">{components[type].label}</span>
+                  <span className="text-xs text-muted">{components[type].name[provider]}</span>
+                </span>
               </button>
             ))}
             {screensTitle && <p className="px-1 pt-1 text-xs text-muted">{screensTitle}</p>}
@@ -51,7 +55,7 @@ export function Sidebar({ onAdd }: { onAdd: (type: ComponentType) => void }) {
                 key={screen.route}
                 href={hrefOf(screen.route)}
                 aria-current={route === screen.route ? 'page' : undefined}
-                className={`${item} text-sm hover:bg-page aria-[current=page]:border-ink aria-[current=page]:font-semibold`}
+                className={`${item} px-3 text-sm hover:bg-page aria-[current=page]:border-ink aria-[current=page]:font-semibold`}
               >
                 {screen.label}
               </a>
