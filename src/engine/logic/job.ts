@@ -60,11 +60,12 @@ export function buildJob(project: Project, scenario: Scenario): LogicJob {
     seed: project.seed,
     design: designOf(project, scenario),
     // Only plain data: the checks stay outside the sandbox.
-    requests: scenario.tests.map(({ request, entry, down, to }) => ({
+    requests: scenario.tests.map(({ request, entry, down, to, restarted }) => ({
       request,
       entry,
       down,
       ...(to && { to }),
+      ...(restarted && { restarted }),
     })),
     data: scenario.data,
   }

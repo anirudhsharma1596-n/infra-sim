@@ -21,6 +21,7 @@ const callSchema: z.ZodType<Call> = z.lazy(() =>
     rejected: z.boolean().optional(),
     via: z.string().optional(),
     blocked: z.boolean().optional(),
+    tokens: z.number().min(0).optional(),
   }),
 )
 
@@ -50,6 +51,7 @@ const visitSchema: z.ZodType<Visit> = z.lazy(() =>
     blocked: z.boolean().optional(),
     later: z.boolean().optional(),
     failed: z.boolean().optional(),
+    tokens: z.number().min(0).optional(),
   }),
 )
 

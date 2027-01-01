@@ -193,6 +193,12 @@ function Results({ result }: { result: LoadResult }) {
         Errors must be under {percent(maxErrorRate)}. Latency counts answered
         requests only. All of this is an estimate from a model, not a measurement.
       </p>
+      {result.tokens?.map(({ component, perRequest }) => (
+        <p key={component} data-testid="tokens">
+          <code>{component}</code> is sent about <strong>{count(perRequest)} tokens</strong> for
+          each request (estimate).
+        </p>
+      ))}
       <Queues result={result} />
       <Hits result={result} />
     </div>
@@ -243,6 +249,15 @@ function Compare({ latest, kept }: { latest: LoadRun; kept: LoadRun | null }) {
   const rows: [string, (run: LoadRun) => string][] = [
     ['Peak requests/s', (run) => count(run.traffic.rps)],
     ['Cost a month', (run) => (run.result.cost ? money(run.result.cost.totalUsd) : '—')],
+    ...(latest.result.tokens ?? []).map(
+      ({ component }): [string, (run: LoadRun) => string] => [
+        `Tokens sent to ${component} a request`,
+        (run) => {
+          const found = run.result.tokens?.find((item) => item.component === component)
+          return found ? count(found.perRequest) : '—'
+        },
+      ],
+    ),
     ['Answered/s, on average', (run) => count(run.result.summary.throughput)],
     ['p50', (run) => time(run.result.summary.p50Ms)],
     ['p95', (run) => time(run.result.summary.p95Ms)],
@@ -358,10 +373,16 @@ function Assumptions() {
           sources. Times taken are all estimates.
         </li>
         <li>
-          {project.scenarioId === 'blank'
-            ? `${count(audience.items ?? 0)} items`
-            : `${count(audience.videos)} videos`}{' '}
-          and {count(audience.users)} users, the popular ones asked for far more often (made up).
+          {[
+            // One video, as where there are no videos at all, is not worth saying.
+            project.scenarioId === 'blank'
+              ? `${count(audience.items ?? 0)} items`
+              : audience.videos > 1 && `${count(audience.videos)} videos`,
+            `${count(audience.users)} users`,
+          ]
+            .filter(Boolean)
+            .join(' and ')}
+          , the popular ones asked for far more often (made up).
         </li>
         <li>
           Responses of{' '}

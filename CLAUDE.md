@@ -44,6 +44,11 @@ sees the effect on correctness, latency, errors, availability and cost. The spec
   `src/index.css` (`bg-page`, `bg-surface`, `border-line`, `text-ink`, `text-muted`), not fixed
   shades. The canvas, code editor and charts must follow the theme too.
 
+- **The AI coach** (2027-01-01). The app finds the problems in a design and a real model only
+  explains them; it never judges. The model is Gemma through Ollama on the learner's computer (free,
+  no key), and must stay easy to swap for OpenAI. This is apart from the AI boxes on the canvas,
+  which stay scripted.
+
 ## The wider plan (agreed 2027-01-01)
 
 The app grows from one design exercise into a set of menus. The order replaces spec section 11
@@ -76,8 +81,8 @@ AI models are simulated with scripted answers: no API key, no cost, the same res
   border shows how it is coping under load.
 - The screen is in the address (`#/lab/<id>`, `#/shortener`, `#/shop`, `#/blank`; anything else
   is the streaming canvas).
-- The canvases are the streaming service (`#/`), the URL shortener, the online shop and the
-  blank one.
+- The canvases are the streaming service (`#/`), the URL shortener, the online shop, the
+  chatbot (listed under AI Infra, "Problems") and the blank one.
 - A lab is: a `defineLab` in `src/engine/labs` (what the code is asked and how it is judged,
   listed in `labs/index.ts`), a starter and answer in `src/labs`, a screen in `src/ui/lab`, and a
   line in `route.ts` and `sections.ts`. Lab code runs in the same sandbox and is saved apart from
@@ -98,6 +103,9 @@ AI models are simulated with scripted answers: no API key, no cost, the same res
 - Steps 1 to 4 of the wider plan are done (2027-01-01).
 - Live runs are done (2027-01-01): change traffic, break things and add or remove app servers
   while a load run plays. Nothing further is agreed.
+- The first AI problem, "Chatbot forgets", with a Chat tab, is done (2027-01-01).
+- The AI coach (Coach tab, Gemma) is done (2027-01-01). Not built: chatting with it, OpenAI,
+  and the coach in the labs.
 - Left out of step 4: Raft and other consensus, running your sharding or rate-limit code inside
   boxes, and Azure.
 - Code can be written in JavaScript or Python, everywhere code is written (2027-01-01). Java and
@@ -189,6 +197,41 @@ AI models are simulated with scripted answers: no API key, no cost, the same res
 - Not built: real AI calls, judging answers, the chat growing with each loop, GPU servers.
 - Estimates: time for agent and tool code, embedding and search times, tokens per text, passage
   size, the 60% and 10× above, and the time to add a vector.
+
+## How the chatbot problem works
+
+- `scenarios/chatbot` starts wired (Users, gateway, app server, LLM) with no database. The five
+  tests are: it answers, remembers, remembers after a restart, keeps people apart, and answers a
+  long chat sending at most 500 tokens. The 500 is this problem's rule, not a model's limit.
+- The scripted model (`engine/logic/chat.ts`) learns only a name, a city and favourite things,
+  from `user` and `system` messages. Asked to summarise, it lists those facts. It knows nothing
+  it wasn't sent.
+- A request's `restarted` lists component types whose memory and variables are emptied first.
+- A chat call records `tokens` (characters ÷ 4, an estimate). With `ScenarioLoad.countsTokens`
+  the cost of tokens sent comes from that, and the LLM's "Tokens sent per request" is hidden.
+  Tokens returned are still a setting.
+- A load request's `turns` says which turn of a chat is measured. It is the second here, so a
+  summary made once isn't counted on every message; its occasional cost is left out.
+- The Chat tab (`store/chatStore.ts`) runs the whole conversation again for each message, so it
+  repeats exactly. Changing the design or the canvas clears it. It stops at 40 messages.
+
+## How the coach works
+
+- `engine/coach.ts` finds the problems: failed tests, a box no request reaches, overload, a missed
+  target, messages piling up, and as risks a nearly full box, one zone, a rarely used cache and
+  risky settings. It uses only test and load results that match the design, and no live run.
+- `coach/explain.ts` is what the model is asked, about the first six findings. It is given the
+  challenge's notes, without which it suggested things that can't pass here. Code sent is capped,
+  as Ollama reads only 4,096 tokens by default.
+- `coach/model.ts` is the only place that names a model, and speaks `/chat/completions`, which
+  Ollama and OpenAI both take. Ollama lets pages on localhost call it; a deployed site would need
+  `OLLAMA_ORIGINS` and an Ollama on each visitor's computer.
+- To use OpenAI: add a `ModelProvider` there (address, model, `extra`, `apiKey`) and set
+  `provider`. Still to build for that: a field for the learner's own key, never saved in a project
+  or the code, and saying on screen that the design and code leave the computer. Check OpenAI's
+  docs for the model, its price, these settings and calls from a browser.
+- Tests stand in for Ollama. Tried with the real `gemma4:12b` on 2027-01-01: six findings took
+  about 16 s.
 
 ## How the blank canvas works
 

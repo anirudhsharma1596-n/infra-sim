@@ -296,6 +296,8 @@ export const assumed = {
   balancerAtOnce: guess(10_000),
   queueLength: guess(1000),
   serverStartS: guess(180),
+  /** For counting the tokens in a chat. */
+  charsPerToken: guess(4),
   scaleAtBusy: guess(0.7),
   appQueue: guess(500),
   cdnMemoryItems: guess(2000),

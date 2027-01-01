@@ -1,8 +1,9 @@
-// The panel under the canvas: the code editor, the tests and the load test.
+// The panel under the canvas: the code editor, the tests, the load test, the
+// coach and, for the chatbot, the chat.
 import { create } from 'zustand'
 import { useDesignStore } from './designStore.ts'
 
-type Tab = 'code' | 'tests' | 'load'
+type Tab = 'chat' | 'code' | 'tests' | 'load' | 'coach'
 
 interface DockState {
   tab: Tab
@@ -27,3 +28,10 @@ export const useDockStore = create<DockState>()((set) => ({
   },
   openTests: () => set({ tab: 'tests', open: true }),
 }))
+
+// The chatbot opens on its chat, and no other canvas has one.
+useDesignStore.subscribe(({ project }, before) => {
+  if (project.scenarioId === before.project.scenarioId) return
+  if (project.scenarioId === 'chatbot') useDockStore.setState({ tab: 'chat', open: true })
+  else if (useDockStore.getState().tab === 'chat') useDockStore.setState({ tab: 'tests' })
+})

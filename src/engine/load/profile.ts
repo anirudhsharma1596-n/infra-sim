@@ -67,7 +67,7 @@ async function explore(
   }
 
   const item = { request: request.samples[sample]!, entry: request.entry, to: request.to }
-  const run = await runOne(job, host, item, index, control)
+  const run = await runOne(job, host, item, index, control, request.turns)
   return { run, choices }
 }
 
@@ -110,6 +110,7 @@ const toVisit = (call: Call, twin?: Call): Visit => ({
   ...(call.via && { via: call.via }),
   ...(call.blocked && { blocked: true }),
   ...(call.type === 'queue' && { later: true }),
+  ...(call.tokens !== undefined && { tokens: call.tokens }),
 })
 
 /** A redirect is an answer too. */

@@ -37,6 +37,8 @@ export type Charge =
       per: number
       /** Units each request uses. */
       units: number
+      /** The units are tokens sent, which may be counted instead. */
+      tokens?: boolean
       source: string | null
       estimate: boolean
     }
@@ -73,6 +75,9 @@ export interface Usage {
   throughKbPerS: number
   /** How many runs of its code are going on at once. Only functions use it. */
   running?: number
+  /** Tokens counted from what was sent, and the requests a second they came from. */
+  tokensPerS?: number
+  countedPerS?: number
 }
 
 export interface CostLine {
@@ -145,8 +150,15 @@ export function monthlyCost(items: Billed[]): CostReport {
         )
       } else if (charge.kind === 'request') {
         const rate = charge.side === 'write' ? usage.writesPerS : usage.readsPerS
-        const amount = rate * SECONDS * charge.units
-        add('requests', tiered(amount, charge.tiers) / charge.per, charge.source, charge.estimate)
+        const counted = (charge.tokens && usage.countedPerS) || 0
+        const units = (rate - counted) * charge.units + (counted ? usage.tokensPerS! : 0)
+        add(
+          'requests',
+          tiered(units * SECONDS, charge.tiers) / charge.per,
+          charge.source,
+          // Counted tokens are worked out from the length of the text.
+          charge.estimate || counted > 0,
+        )
       } else if (charge.kind === 'run-time') {
         const gbSeconds = (usage.running ?? 0) * charge.gb * SECONDS
         // How long each run takes is an estimate.

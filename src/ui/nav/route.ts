@@ -2,13 +2,14 @@
 import { useSyncExternalStore } from 'react'
 import { labIds, type LabId } from '../../engine/labs/index.ts'
 
-type CanvasRoute = 'canvas' | 'shortener' | 'shop' | 'blank'
+type CanvasRoute = 'canvas' | 'shortener' | 'shop' | 'chatbot' | 'blank'
 export type Route = CanvasRoute | LabId
 
 const addresses: Record<Route, string> = {
   canvas: '#/',
   shortener: '#/shortener',
   shop: '#/shop',
+  chatbot: '#/chatbot',
   blank: '#/blank',
   ...(Object.fromEntries(labIds.map((id) => [id, `#/lab/${id}`])) as Record<LabId, string>),
 }

@@ -1,7 +1,9 @@
 // The components that need no code. Each answers from the scenario's data.
+import { assumed } from '../../catalog/facts/aws.ts'
 import { components } from '../../catalog/index.ts'
 import { isDatabase, type ComponentType } from '../../catalog/types.ts'
 import { hash } from '../hash.ts'
+import { chatAnswer } from './chat.ts'
 import type { NodeOptions, ScenarioData, SimResponse } from './types.ts'
 
 export type BuiltIn = (message: unknown, now: number) => SimResponse
@@ -74,6 +76,16 @@ const PASSAGES = [
 
 const MAX_MATCHES = 10
 
+/** About how many tokens these messages are, going by the length of what they say. */
+export function tokensOf(messages: unknown[]): number {
+  const characters = messages.reduce<number>((total, message) => {
+    const { content } = (message ?? {}) as { content?: unknown }
+    if (content === undefined) return total
+    return total + (typeof content === 'string' ? content : JSON.stringify(content)).length
+  }, 0)
+  return Math.ceil(characters / assumed.charsPerToken.value)
+}
+
 /** A model that follows a script: no real model is ever asked. */
 function languageModel(data: ScenarioData, { toolCalls = 1 }: NodeOptions): BuiltIn {
   return (message) => {
@@ -84,9 +96,7 @@ function languageModel(data: ScenarioData, { toolCalls = 1 }: NodeOptions): Buil
     const said = messages as { role?: unknown; content?: unknown }[]
     const done = said.filter((item) => item?.role === 'tool').length
     const offered = Array.isArray(tools) ? tools.filter((item) => typeof item === 'string') : []
-    if (offered.length === 0 || done >= toolCalls) {
-      return ok({ answer: 'This is the model’s sample answer.' })
-    }
+    if (offered.length === 0 || done >= toolCalls) return ok({ answer: chatAnswer(said) })
     const question = said.findLast((item) => item?.role === 'user')?.content
     return ok({ tool: offered[done % offered.length], input: question ?? null })
   }
