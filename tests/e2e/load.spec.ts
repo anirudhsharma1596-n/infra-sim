@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
+import { asFile, twoServerProject } from './twoServers.ts'
 
 const nodes = (page: Page) => page.locator('.react-flow__node')
 const node = (page: Page, id: string) => page.locator(`.react-flow__node[data-id="${id}"]`)
@@ -10,11 +11,9 @@ async function runLoad(page: Page) {
   await page.getByRole('button', { name: '▶ Run load test' }).click()
 }
 
-/** The reference solution, imported and approved, with the load tab open. */
+/** The two-server solution, imported and approved, with the load tab open. */
 async function openSolution(page: Page) {
-  await page
-    .getByLabel('Project file to import')
-    .setInputFiles('examples/streaming-solution.json')
+  await page.getByLabel('Project file to import').setInputFiles(asFile(twoServerProject()))
   await page.getByRole('button', { name: 'Dismiss message' }).click()
   await tab(page, 'Load')
   await runLoad(page)

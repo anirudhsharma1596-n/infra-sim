@@ -69,7 +69,7 @@ interface LoadState {
   togglePlay: () => void
 }
 
-function calculate(input: LoadInput): Promise<LoadResult> {
+export function calculate(input: LoadInput): Promise<LoadResult> {
   return new Promise((resolve, reject) => {
     const worker = new Worker(new URL('./load.worker.ts', import.meta.url), { type: 'module' })
     worker.onmessage = (event: MessageEvent<LoadResult>) => {
@@ -84,7 +84,7 @@ function calculate(input: LoadInput): Promise<LoadResult> {
   })
 }
 
-function failureText(result: SandboxResult, limitMs: number): string {
+export function failureText(result: SandboxResult, limitMs: number): string {
   if (result.kind === 'crashed') return `The load test stopped: ${result.message}`
   if (result.kind !== 'timeout') return 'The load test stopped: the sandbox sent the wrong results.'
   return `Stopped: ${result.component ?? 'the code'} didn't finish within ${limitMs / 1000} seconds, or took too long over all. Look for a loop that never ends.`

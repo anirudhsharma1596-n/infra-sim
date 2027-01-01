@@ -1,5 +1,4 @@
-// A working answer, used to check that the tests can all pass. The app itself
-// doesn't show it.
+// A working answer that earns all three stars. Show solution shows it.
 import type { ComponentType } from '../../catalog/types.ts'
 import type { Project } from '../../engine/project.ts'
 import { shortener } from './index.ts'
@@ -79,7 +78,7 @@ async def handle(req, send, memory):
 }
 
 const solutionSettings: Partial<Record<ComponentType, Record<string, unknown>>> = {
-  'app-server': { instances: 6, zones: '2' },
+  'app-server': { instances: 8, zones: '2' },
   cache: { nodeType: 'cache.m7g.large', replicas: 1, zones: '2' },
   database: { rcu: 2000 },
 }

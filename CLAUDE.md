@@ -106,6 +106,8 @@ AI models are simulated with scripted answers: no API key, no cost, the same res
 - The first AI problem, "Chatbot forgets", with a Chat tab, is done (2027-01-01).
 - The AI coach (Coach tab, Gemma) is done (2027-01-01). Not built: chatting with it, OpenAI,
   and the coach in the labs.
+- Three stars and Show solution on the four challenges are done (2027-01-01). No points or
+  leaderboard for now.
 - Left out of step 4: Raft and other consensus, running your sharding or rate-limit code inside
   boxes, and Azure.
 - Code can be written in JavaScript or Python, everywhere code is written (2027-01-01). Java and
@@ -132,12 +134,34 @@ AI models are simulated with scripted answers: no API key, no cost, the same res
 
 ## How challenges work
 
-- Each is a `Scenario` in `src/scenarios/<name>` with tests, data, starter code, traffic and a
-  worked `solution.ts`. The shop (id `shop`) is in `scenarios/ecommerce`.
+- Each is a `Scenario` in `src/scenarios/<name>` with tests, data, starter code, traffic, a
+  budget (`budgetUsd`) and a worked `solution.ts`. The shop (id `shop`) is in `scenarios/ecommerce`.
 - `requestNotes` is the list of requests in the description. `consumerCode` is the starting code
   for an app server that a queue points to (`codeFor` in `src/engine/logic/job.ts`).
 - `examples/*-solution.json` are the worked solutions as project files, kept in step by a test.
 - How many links, users and products there are is made up.
+
+## How stars work
+
+- ★ the tests pass; ★★ every target is met in the load test; ★★★ after losing any one zone the
+  targets are met again within 2 minutes, and the monthly cost is within the budget. Each needs
+  the one before (agreed 2027-01-01).
+- The rules are `src/engine/stars.ts` (`judgeStars`); `store/starsStore.ts` gives it the sandbox
+  and the load worker.
+- `judgedProject` swaps in the challenge's own traffic, no failures, and the defaults for
+  `fixedSettings` (answer time, reply length, data size and the like), so they can't be dialled
+  down to earn a star. A new setting of that kind must be added there.
+- The zone is lost at 30 s and stays lost. Seconds from 150 on are judged, each zone in turn.
+  Auto Scaling is too slow (about 3 min, an estimate), so the spare servers must be running.
+- Budgets are made up: about 15% over the worked answer. In streaming, the CDN and the LLM are
+  nearly all of the bill.
+- Every worked answer (`scenarios/solutions.ts`) must earn 3 stars (`tests/engine/stars.test.ts`).
+  A change to prices, limits or defaults can break one.
+- Best stars are in the `progress` table, apart from designs. Show solution opens after one
+  check; stars first earned after that are marked with an eye.
+- The worked streaming answer runs 4 app servers. Browser tests about load, cost and databases
+  use the two-server design from `tests/e2e/twoServers.ts`.
+- The blank canvas has no stars.
 
 ## How the queue works
 

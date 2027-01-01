@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
+import { asFile, twoServerProject } from './twoServers.ts'
 
 const node = (page: Page, id: string) => page.locator(`.react-flow__node[data-id="${id}"]`)
 const tab = (page: Page, name: string) => page.getByRole('button', { name, exact: true }).click()
@@ -10,9 +11,9 @@ const inspector = (page: Page) => page.getByRole('region', { name: 'Change it no
 const second = async (page: Page) =>
   Number((await live(page).getByText(/^Second \d+ of 600$/).textContent())!.split(' ')[1])
 
-/** The reference solution, imported and approved, with a live run playing. */
+/** The two-server solution, imported and approved, with a live run playing. */
 async function startLive(page: Page) {
-  await page.getByLabel('Project file to import').setInputFiles('examples/streaming-solution.json')
+  await page.getByLabel('Project file to import').setInputFiles(asFile(twoServerProject()))
   await page.getByRole('button', { name: 'Dismiss message' }).click()
   await tab(page, 'Load')
   await button(page, '● Start live run').click()

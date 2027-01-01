@@ -84,14 +84,14 @@ test('without Ollama the findings still show, and it says how to start it', asyn
 
 test('code from a file is asked about before the coach runs it', async ({ page }) => {
   await page.getByLabel('Project file to import').setInputFiles('examples/chatbot-solution.json')
-  await expect(nodes(page)).toHaveCount(5)
+  await expect(nodes(page)).toHaveCount(6)
   await page.getByRole('button', { name: 'Dismiss message' }).click()
 
   await button(page, 'Check my design').click()
   await page.getByRole('alertdialog').getByRole('button', { name: 'Run it' }).click()
 
-  // The worked answer has no problems, only a risk.
+  // The worked answer has nothing to fix.
   await expect(button(page, 'Check my design')).toHaveCount(0)
-  await expect(findings(page)).toHaveCount(1)
-  await expect(findings(page).first()).toContainText('Could be better')
+  await expect(page.getByText('✓ Nothing to fix')).toBeVisible()
+  await expect(findings(page)).toHaveCount(0)
 })

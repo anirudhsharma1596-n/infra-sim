@@ -1,5 +1,5 @@
-import { readFileSync } from 'node:fs'
 import { expect, test, type Page } from '@playwright/test'
+import { asFile, twoServerProject } from './twoServers.ts'
 
 const nodes = (page: Page) => page.locator('.react-flow__node')
 const node = (page: Page, id: string) => page.locator(`.react-flow__node[data-id="${id}"]`)
@@ -8,23 +8,19 @@ const settings = (page: Page) => details(page).getByRole('region', { name: 'Sett
 const events = (page: Page) => page.getByTestId('events')
 const tab = (page: Page, name: string) => page.getByRole('button', { name, exact: true }).click()
 
-/** The reference solution with another database in DynamoDB's place. */
+/** The two-server solution with another database in DynamoDB's place. */
 async function openSolution(
   page: Page,
   type: string,
   { aws = {}, appCode }: { aws?: Record<string, unknown>; appCode?: string } = {},
 ) {
-  const project = JSON.parse(readFileSync('examples/streaming-solution.json', 'utf8'))
+  const project = twoServerProject()
   const byId = (id: string) => project.nodes.find((item: { id: string }) => item.id === id)
   const db = byId('db')
   db.type = type
   db.params.aws = aws
   if (appCode) byId('app').code = appCode
-  await page.getByLabel('Project file to import').setInputFiles({
-    name: 'design.json',
-    mimeType: 'application/json',
-    buffer: Buffer.from(JSON.stringify(project)),
-  })
+  await page.getByLabel('Project file to import').setInputFiles(asFile(project))
   await page.getByRole('button', { name: 'Dismiss message' }).click()
 }
 

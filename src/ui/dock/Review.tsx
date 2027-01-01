@@ -1,11 +1,11 @@
 import { useDockStore } from '../../store/dockStore.ts'
-import { useReviewStore } from '../../store/reviewStore.ts'
+import { useReviewStore, type Asker } from '../../store/reviewStore.ts'
 import { button } from './styles.ts'
 
 /** Asks before code from a file is run. */
-export function Review() {
+export function Review({ at = 'dock' }: { at?: Asker }) {
   const pending = useReviewStore((state) => state.pending)
-  if (!pending) return null
+  if (pending?.at !== at) return null
   const { approve, dismiss } = useReviewStore.getState()
 
   return (

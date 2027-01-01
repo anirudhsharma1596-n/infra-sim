@@ -3,6 +3,7 @@ import { useEffect, useLayoutEffect, useState } from 'react'
 import type { ScenarioId } from './scenarios/index.ts'
 import { useDesignStore } from './store/designStore.ts'
 import { autosave, restoreDesign } from './store/persistence.ts'
+import { useProgressStore } from './store/progressStore.ts'
 import { LabScreen } from './ui/lab/LabScreen.tsx'
 import { isLabId } from './engine/labs/index.ts'
 import { parseRoute, useRoute, type Route } from './ui/nav/route.ts'
@@ -21,7 +22,7 @@ function useSavedDesign() {
     let cancelled = false
     let stop: (() => void) | undefined
     const shown = canvasOf(parseRoute(window.location.hash)) ?? 'streaming'
-    void restoreDesign(shown).then(() => {
+    void Promise.all([restoreDesign(shown), useProgressStore.getState().restore()]).then(() => {
       if (cancelled) return
       stop = autosave()
       setReady(true)

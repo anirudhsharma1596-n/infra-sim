@@ -1,5 +1,4 @@
-// A working answer, used to check that the tests can all pass. The app itself
-// doesn't show it.
+// A working answer that earns all three stars. Show solution shows it.
 import type { ComponentType } from '../../catalog/types.ts'
 import type { Project } from '../../engine/project.ts'
 import { shop } from './index.ts'

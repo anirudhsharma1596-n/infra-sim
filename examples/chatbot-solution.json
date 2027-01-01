@@ -23,16 +23,18 @@
         "aws": {},
         "azure": {}
       },
-      "code": "async function handle(req, send, memory) {\n  return await send('app', req)\n}\n",
-      "python": "async def handle(req, send, memory):\n    return await send('app', req)\n"
+      "code": "async function handle(req, send, memory) {\n  return await send('lb', req)\n}\n",
+      "python": "async def handle(req, send, memory):\n    return await send('lb', req)\n"
     },
     {
       "id": "app",
       "type": "app-server",
-      "x": 480,
+      "x": 720,
       "y": 0,
       "params": {
-        "aws": {},
+        "aws": {
+          "zones": "2"
+        },
         "azure": {}
       },
       "code": "// Chats are kept under 'chat:<token>'. A long one has its old messages folded\n// into a short summary, so each turn doesn't pay for everything ever said.\nasync function handle(req, send, memory) {\n  const key = 'chat:' + req.token\n  const saved = await send('db', { op: 'get', key })\n  // Saving over a chat that couldn't be read would lose it.\n  if (saved.status !== 200 && saved.status !== 404) return saved\n  let messages = saved.status === 200 ? saved.body : []\n  messages.push({ role: 'user', content: req.message })\n\n  if (messages.length > 12) {\n    const old = messages.slice(0, -6)\n    const made = await send('ai', {\n      op: 'chat',\n      messages: [...old, { role: 'user', content: 'Summarise this chat.' }],\n    })\n    if (made.status !== 200) return made\n    messages = [{ role: 'system', content: made.body.answer }, ...messages.slice(-6)]\n  }\n\n  const reply = await send('ai', { op: 'chat', messages })\n  if (reply.status !== 200) return reply\n\n  messages.push({ role: 'assistant', content: reply.body.answer })\n  await send('db', { op: 'put', key, value: messages })\n  return reply\n}\n",
@@ -41,8 +43,18 @@
     {
       "id": "ai",
       "type": "ai-model",
-      "x": 720,
+      "x": 960,
       "y": -90,
+      "params": {
+        "aws": {},
+        "azure": {}
+      }
+    },
+    {
+      "id": "lb",
+      "type": "load-balancer",
+      "x": 480,
+      "y": 0,
       "params": {
         "aws": {},
         "azure": {}
@@ -51,7 +63,7 @@
     {
       "id": "db",
       "type": "database",
-      "x": 720,
+      "x": 960,
       "y": 90,
       "params": {
         "aws": {},
@@ -65,12 +77,16 @@
       "to": "gateway"
     },
     {
-      "from": "gateway",
-      "to": "app"
-    },
-    {
       "from": "app",
       "to": "ai"
+    },
+    {
+      "from": "gateway",
+      "to": "lb"
+    },
+    {
+      "from": "lb",
+      "to": "app"
     },
     {
       "from": "app",

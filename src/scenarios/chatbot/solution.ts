@@ -1,12 +1,11 @@
-// A working answer, used to check that the tests can all pass. The app itself
-// doesn't show it.
+// A working answer that earns all three stars. Show solution shows it.
 import type { ComponentType } from '../../catalog/types.ts'
 import type { Project } from '../../engine/project.ts'
 import { chatbot } from './index.ts'
 
 export const solutionCode: Partial<Record<ComponentType, string>> = {
   'api-gateway': `async function handle(req, send, memory) {
-  return await send('app', req)
+  return await send('lb', req)
 }
 `,
 
@@ -42,7 +41,7 @@ async function handle(req, send, memory) {
 
 export const solutionPython: Partial<Record<ComponentType, string>> = {
   'api-gateway': `async def handle(req, send, memory):
-    return await send('app', req)
+    return await send('lb', req)
 `,
 
   'app-server': `# Chats are kept under 'chat:<token>'. A long one has its old messages folded
@@ -77,15 +76,44 @@ async def handle(req, send, memory):
 
 export function referenceProject(): Project {
   const project = chatbot.createProject()
-  const database = { id: 'db', type: 'database' as const, x: 720, y: 90, params: { aws: {}, azure: {} } }
-  const nodes = [...project.nodes, database].map((node) => ({
-    ...node,
-    ...(node.type === 'ai-model' && { y: -90 }),
-    ...(solutionCode[node.type] && {
-      code: solutionCode[node.type],
-      python: solutionPython[node.type],
+  const box = (id: string, type: ComponentType) => ({
+    id,
+    type,
+    x: 0,
+    y: 0,
+    params: { aws: {}, azure: {} },
+  })
+  const places: Record<string, [number, number]> = {
+    users: [0, 0],
+    gateway: [240, 0],
+    lb: [480, 0],
+    app: [720, 0],
+    ai: [960, -90],
+    db: [960, 90],
+  }
+  const nodes = [...project.nodes, box('lb', 'load-balancer'), box('db', 'database')].map(
+    (node) => ({
+      ...node,
+      x: places[node.id]![0],
+      y: places[node.id]![1],
+      // Two zones, so losing one leaves a server running.
+      ...(node.type === 'app-server' && { params: { aws: { zones: '2' }, azure: {} } }),
+      ...(solutionCode[node.type] && {
+        code: solutionCode[node.type],
+        python: solutionPython[node.type],
+      }),
     }),
-  }))
+  )
+  const kept = project.edges.filter((edge) => !(edge.from === 'gateway' && edge.to === 'app'))
 
-  return { ...project, nodes, edges: [...project.edges, { from: 'app', to: 'db' }] }
+  return {
+    ...project,
+    nodes,
+    edges: [
+      ...kept,
+      { from: 'gateway', to: 'lb' },
+      { from: 'lb', to: 'app' },
+      { from: 'app', to: 'db' },
+    ],
+  }
 }

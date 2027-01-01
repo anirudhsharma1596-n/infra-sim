@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
+import { asFile, twoServerProject } from './twoServers.ts'
 
 // Settings, failures and cost. The first three tests are the acceptance checks
 // for this milestone.
@@ -14,9 +15,9 @@ async function runLoad(page: Page) {
   await expect(page.getByText('Running…')).toHaveCount(0)
 }
 
-/** The reference solution, imported and approved, with the load tab open. */
+/** The two-server solution, imported and approved, with the load tab open. */
 async function openSolution(page: Page) {
-  await page.getByLabel('Project file to import').setInputFiles('examples/streaming-solution.json')
+  await page.getByLabel('Project file to import').setInputFiles(asFile(twoServerProject()))
   await page.getByRole('button', { name: 'Dismiss message' }).click()
   await tab(page, 'Load')
   await page.getByRole('button', { name: '▶ Run load test' }).click()

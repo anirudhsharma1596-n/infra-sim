@@ -55,6 +55,7 @@
       "y": -90,
       "params": {
         "aws": {
+          "instances": 4,
           "zones": "2"
         },
         "azure": {}

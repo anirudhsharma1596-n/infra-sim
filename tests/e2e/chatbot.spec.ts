@@ -49,7 +49,7 @@ test('with the worked answer it remembers, even after a restart', async ({ page 
   await page
     .getByLabel('Project file to import')
     .setInputFiles('examples/chatbot-solution.json')
-  await expect(nodes(page)).toHaveCount(5)
+  await expect(nodes(page)).toHaveCount(6)
   await page.getByRole('button', { name: 'Dismiss message' }).click()
   await expect(page.getByText('Your design changed, so the chat starts again.')).toBeVisible()
   await expect(replies(page)).toHaveCount(0)

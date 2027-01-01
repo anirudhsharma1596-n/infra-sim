@@ -19,7 +19,7 @@ interface RunState {
   run: () => Promise<void>
 }
 
-function failureText(result: SandboxResult, { tests }: Scenario, limitMs: number): string {
+export function failureText(result: SandboxResult, { tests }: Scenario, limitMs: number): string {
   if (result.kind === 'crashed') return `The run stopped: ${result.message}`
   if (result.kind !== 'timeout') return 'The run stopped: the sandbox sent the wrong results.'
   const test = result.test === undefined ? undefined : tests[result.test]

@@ -9,12 +9,14 @@ import { scenarioOf } from '../../scenarios/index.ts'
 import { edgeId, useDesignStore } from '../../store/designStore.ts'
 import { useDockStore } from '../../store/dockStore.ts'
 import { useLoadStore } from '../../store/loadStore.ts'
+import { Review } from '../dock/Review.tsx'
 import { describeSize } from '../describeSize.ts'
 import { count } from '../format.ts'
 import { useLoadTick } from '../useLoadTick.ts'
 import { pythonMessage } from '../codeNames.ts'
 import { LiveActions } from './LiveActions.tsx'
 import { Settings } from './Settings.tsx'
+import { Stars } from './Stars.tsx'
 
 const button =
   'cursor-pointer rounded-md border border-line px-2.5 py-1 hover:bg-page disabled:cursor-default disabled:opacity-40'
@@ -30,6 +32,8 @@ export function Inspector() {
       aria-label="Details"
       className="flex w-56 shrink-0 flex-col gap-4 overflow-y-auto border-l border-line bg-surface p-3 text-sm lg:w-72"
     >
+      {/* Here too, so it stays while the code it asks about is read. */}
+      {node && <Review at="details" />}
       {node ? <NodeDetails key={node.id} node={node} /> : <Brief />}
     </aside>
   )
@@ -49,6 +53,7 @@ function Brief() {
     <>
       <h2 className="text-base font-semibold">{title}</h2>
       <p>{brief}</p>
+      <Stars />
       <h3 className={heading}>Requests</h3>
       {blank ? (
         <p className="text-muted">

@@ -12,6 +12,7 @@ import type { Project } from '../../src/engine/project.ts'
 import { lineOf, loadHandler } from '../../src/sandbox/compile.ts'
 import { messageSchema } from '../../src/sandbox/messages.ts'
 import { chatbot } from '../../src/scenarios/chatbot/index.ts'
+import type { Visit } from '../../src/engine/load/types.ts'
 import { referenceProject } from '../../src/scenarios/chatbot/solution.ts'
 
 const host = () => ({
@@ -107,7 +108,8 @@ describe('the chatbot', () => {
   it('records how much was sent to the model', async () => {
     const results = await runs(withApp(everything))
     const long = results[chatbot.tests.findIndex((test) => test.id === 'long-chat')]!
-    const call = long.trace.calls[0]!.calls[0]!.calls.find((item) => item.component === 'ai')!
+    const app = long.trace.calls[0]!.calls[0]!.calls[0]!
+    const call = app.calls.find((item) => item.component === 'ai')!
 
     expect(call.tokens).toBeGreaterThan(800)
     // The sandbox's check of what comes back must not drop it.
@@ -141,7 +143,8 @@ describe('the cost of a chat', () => {
     const result = await load(referenceProject())
     // The long chat was summed up on the turn before, so one call is left.
     const [profile] = await runProfile(buildProfileJob(referenceProject(), chatbot), host())
-    const calls = profile!.variants[0]!.root.stages.flat()[0]!.stages.flat()[0]!.stages.flat()
+    const after = (visit: Visit): Visit[] => visit.stages.flat()
+    const calls = after(after(after(after(profile!.variants[0]!.root)[0]!)[0]!)[0]!)
 
     expect(calls.filter((visit) => visit.component === 'ai')).toHaveLength(1)
     expect(result.errors).toEqual([])

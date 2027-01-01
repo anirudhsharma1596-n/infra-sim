@@ -40,6 +40,7 @@ export const shortener: Scenario = {
   data,
   starterCode,
   python: { starterCode: pythonStarterCode },
+  budgetUsd: 2_600,
   load,
   notes: {
     database: "It holds addresses as 'link:<code>'. 'link:docs' and 'link:news' are there already.",
