@@ -254,6 +254,11 @@ export interface Billing {
   files: string[]
 }
 
+/** Something the learner does while a run plays. It counts from its second on. */
+export type LiveChange =
+  | { kind: 'traffic'; atS: number; rps: number }
+  | { kind: 'add-server' | 'remove-server'; atS: number; target: string }
+
 export interface LoadInput {
   seed: number
   /** `rps` is the peak. The average, for cost, is under `billing`. */
@@ -270,6 +275,9 @@ export interface LoadInput {
   hopMs: number
   timeoutMs: number
   failures?: Failure[]
+  changes?: LiveChange[]
+  /** Stop after this many seconds. Traffic patterns still go by `durationS`. */
+  untilS?: number
   /** The virtual network's NAT gateways. */
   network?: { id: string; nat: NetworkRules['nat']; zones: number }
   /** How many zones each component inside the network is spread over. */
@@ -319,6 +327,14 @@ export interface Tick extends Latency {
   throughput: number
   errorRate: number
   nodes: Record<string, NodeTick>
+  /** How each kind of request did in this second alone. */
+  types?: Record<string, SecondSummary>
+}
+
+export interface SecondSummary {
+  p99Ms: number | null
+  errorRate: number
+  meets: boolean
 }
 
 export interface TypeSummary extends Latency {

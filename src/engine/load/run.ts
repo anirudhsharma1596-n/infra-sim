@@ -12,12 +12,14 @@ import { createConditions, type Lane, type State } from './conditions.ts'
 import { hitRatios, type KeyTraffic } from './hitRatio.ts'
 import { Histogram } from './histogram.ts'
 import { stepQueue, waiting } from './queue.ts'
+import { summariseNodes } from './soFar.ts'
 import type {
   KeyGroup,
   LoadInput,
   LoadResult,
   NodeModel,
   NodeTick,
+  SecondSummary,
   Side,
   Tick,
   TypeSummary,
@@ -587,9 +589,16 @@ export function runLoad(input: LoadInput): LoadResult {
   }
 
   const duration = Math.max(1, Math.floor(traffic.durationS))
+  /** How many of those seconds are worked out. */
+  const end = Math.min(duration, input.untilS ?? duration)
+  // Once the learner sets the traffic, the pattern no longer applies.
+  const settings = (input.changes ?? [])
+    .flatMap((change) => (change.kind === 'traffic' ? [change] : []))
+    .sort((a, b) => a.atS - b.atS)
   let lastArrivals = new Map<string, number>()
-  for (second = 0; second < duration; second++) {
-    const rate = rateAt(traffic, second)
+  for (second = 0; second < end; second++) {
+    const set = settings.findLast((change) => change.atS <= second)
+    const rate = set ? set.rps : rateAt(traffic, second)
     states = conditions.at(second, (id) => lastArrivals.get(keyOf(id, 'read')) ?? 0)
     const arrivals = settledArrivals(rate)
     lastArrivals = arrivals
@@ -684,6 +693,7 @@ export function runLoad(input: LoadInput): LoadResult {
     // Journeys, using this second's rejections.
     const runs = new Map<string, { total: number; count: number }>()
     const tickLatency = new Histogram()
+    const tickTypes: Record<string, SecondSummary> = {}
     let answered = 0
     let failed = 0
     for (const type of types) {
@@ -695,6 +705,7 @@ export function runLoad(input: LoadInput): LoadResult {
       const okShare = good.reduce((sum, value) => sum + value, 0)
 
       let errorRate = 1
+      const typeLatency = new Histogram()
       if (okShare > 0) {
         const journeys = Math.max(1, Math.round(JOURNEYS * share))
         const weight = (offered * okShare) / journeys
@@ -709,10 +720,18 @@ export function runLoad(input: LoadInput): LoadResult {
             continue
           }
           tickLatency.add(ms, weight)
+          typeLatency.add(ms, weight)
           type.histogram.add(ms, weight)
           total.add(ms, weight)
         }
         errorRate = Math.max(0, 1 - okShare) + okShare * (late / journeys)
+      }
+      const target = input.requests.find((item) => item.name === profile.name)
+      if (target) {
+        const p99Ms = typeLatency.percentile(0.99)
+        const fast = p99Ms !== null && p99Ms <= target.p99Ms
+        const meets = fast && errorRate < input.maxErrorRate
+        tickTypes[profile.name] = { p99Ms, errorRate, meets }
       }
       type.offered += offered
       type.errors += offered * errorRate
@@ -729,6 +748,7 @@ export function runLoad(input: LoadInput): LoadResult {
       errorRate: answered + failed > 0 ? failed / (answered + failed) : 0,
       ...tickLatency.latency(),
       nodes,
+      types: tickTypes,
     })
     if (rate >= busiest.rate) busiest = { rate, hits }
   }
@@ -903,7 +923,7 @@ export function runLoad(input: LoadInput): LoadResult {
   for (const [id, seen] of history) {
     if (!seen.left) continue
     conditions.events.push({
-      second: duration - 1,
+      second: end - 1,
       text: `At the end ${count(seen.left)} messages were still waiting in ${name(id)}, the oldest for ${second - 1 - seen.oldest} s.`,
     })
   }
@@ -917,20 +937,7 @@ export function runLoad(input: LoadInput): LoadResult {
       errorRate: offered > 0 ? sum(types.map((type) => type.errors)) / offered : 0,
       throughput: sum(ticks.map((tick) => tick.throughput)) / ticks.length,
       types: summaries,
-      nodes: Object.fromEntries(
-        Object.keys(models).map((id) => {
-          const seen = ticks.map((tick) => tick.nodes[id]!)
-          return [
-            id,
-            {
-              peakArrivals: Math.max(...seen.map((node) => node.arrivals)),
-              peakUtilisation: Math.max(...seen.map((node) => node.utilisation)),
-              peakQueue: Math.max(...seen.map((node) => node.queue)),
-              rejected: sum(seen.map((node) => node.rejected)),
-            },
-          ]
-        }),
-      ),
+      nodes: summariseNodes(Object.keys(models), ticks),
     },
     events: conditions.events.sort((a, b) => a.second - b.second),
     cost: input.billing ? billFor(input.billing) : null,

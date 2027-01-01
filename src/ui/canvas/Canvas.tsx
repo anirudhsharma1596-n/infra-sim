@@ -79,7 +79,7 @@ export function Canvas() {
   const selectedEdges = useDesignStore((state) => state.selectedEdges)
   const notice = useDesignStore((state) => state.notice)
   const tick = useLoadTick()
-  const loadRun = useLoadStore((state) => state.latest)
+  const loadRun = useLoadStore((state) => state.live?.input ?? state.latest)
   const { screenToFlowPosition, fitView } = useReactFlow()
 
   // The load panel is tall, so bring the whole design back into view to show
