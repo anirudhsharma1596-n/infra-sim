@@ -1,5 +1,5 @@
 import { parseProject, type ParseResult, type Project } from '../engine/project.ts'
-import { streaming } from '../scenarios/streaming/index.ts'
+import { isScenarioId } from '../scenarios/index.ts'
 
 const MAX_BYTES = 1_000_000
 
@@ -24,7 +24,7 @@ export async function readProjectFile(file: File): Promise<ParseResult> {
   }
 
   const result = parseProject(data)
-  if (result.ok && result.project.scenarioId !== streaming.id) {
+  if (result.ok && !isScenarioId(result.project.scenarioId)) {
     return { ok: false, reason: "That project is for a scenario this app doesn't have." }
   }
   return result.ok ? { ok: true, project: distrustCode(result.project) } : result

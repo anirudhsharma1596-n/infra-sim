@@ -42,8 +42,8 @@ export interface Call {
 
 /** Lets a load profile decide how things turn out, so it can find every path. */
 export interface Control {
-  /** True turns this call away. */
-  rejects: (component: string, side: Side) => boolean
+  /** True turns this call away. `key` is given for a database call. */
+  rejects: (component: string, side: Side, key?: string) => boolean
   /** A lookup in a Cache or in memory. Undefined is a miss. */
   lookup: (holder: string, key: string, inMemory: boolean) => { value: unknown } | undefined
   wrote: (
@@ -62,9 +62,11 @@ export interface CodeError {
 }
 
 export interface LogicRequest {
-  request: { path: string; token?: string }
+  request: { path: string; token?: string; [field: string]: unknown }
   /** Component types that can receive it from Users, best first. */
   entry: ComponentType[]
+  /** The one box to send it to, if Users is connected to it. */
+  to?: string
   /** Component types that are unavailable during this request. */
   down?: ComponentType[]
 }
@@ -105,12 +107,20 @@ export interface Scenario {
   notes: Partial<Record<ComponentType, string>>
 }
 
+/** The settings that change what a built-in component answers. */
+export interface NodeOptions {
+  /** How many tools the scripted model asks for before it answers. */
+  toolCalls?: number
+  /** The length of an embedding. */
+  dimensions?: number
+}
+
 /** Everything a logic run needs, as plain data that can be sent to the sandbox. */
 export interface LogicJob {
   kind: 'tests'
   seed: number
   design: {
-    nodes: { id: string; type: ComponentType; code: string }[]
+    nodes: { id: string; type: ComponentType; code: string; options?: NodeOptions }[]
     edges: ProjectEdge[]
     network?: NetworkRules
   }

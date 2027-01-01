@@ -13,14 +13,19 @@ import {
   cacheTypes,
   cloudfront,
   dynamo,
+  ebs,
   ec2Types,
+  embeddings,
+  lambda,
   nat,
+  rds,
   s3,
   sla,
   transfer,
 } from './facts/aws.ts'
+import * as engines from './facts/engines.ts'
 import { serviceMs } from './facts/latency.ts'
-import { official, type Fact } from './facts/types.ts'
+import { near, official, type Fact } from './facts/types.ts'
 import { valuesOf, type Values } from './settings.ts'
 
 /** A number the app relies on, ready to show with where it came from. */
@@ -37,6 +42,8 @@ export interface Setup {
   /** The share of each month AWS promises it is up. */
   promise: Fact | null
   numbers: Numbered[]
+  /** Choices that are allowed but risky, in words. */
+  warnings?: string[]
 }
 
 export interface Network {
@@ -126,6 +133,137 @@ const pool = (
   memoryItems: 0,
   ...extra,
 })
+
+type Topology = Extract<NodeModel, { kind: 'cluster' }>['topology']
+
+/** A database on servers that each take `vcpu` times a few requests at once. */
+const cluster = (
+  readMs: number,
+  vcpu: number,
+  writeMs: number,
+  topology: Topology,
+): NodeModel => ({
+  kind: 'cluster',
+  readMs,
+  writeMs,
+  spread: 0.4,
+  queueMax: assumed.databaseQueue.value,
+  atOnce: vcpu * assumed.dbAtOncePerVcpu.value,
+  topology,
+})
+
+const clusterNumbers = (type: 'postgres' | 'mongodb' | 'cassandra', writeMs: Fact) => [
+  numbered('Requests at once per vCPU', assumed.dbAtOncePerVcpu),
+  numbered('Time for a read', serviceMs[type], (ms) => `${ms} ms`),
+  numbered('Time for a write', writeMs, (ms) => `${ms} ms`),
+  numbered('Requests that can wait', assumed.databaseQueue),
+]
+
+/** A server price by the hour, for `units` of them, and a disk for each copy of the data. */
+const ownServers = (
+  typeName: string,
+  usdPerHour: Fact,
+  units: number,
+  storedGb: number,
+): Charge[] => [
+  { kind: 'hourly', what: `${typeName} servers`, units, usdPerHour },
+  { kind: 'storage', what: 'Disks', gb: storedGb, usdPerGbMonth: ebs.gp3UsdPerGbMonth },
+]
+
+/** What AWS promises for the EC2 servers underneath. */
+const serverPromise = (zones: number, copies: number) =>
+  zones > 1 && copies > 1 ? sla.ec2TwoZones : sla.ec2OneZone
+
+/** An RDS primary, with its standby and read replicas, and the disk each keeps. */
+function onRds(
+  typeName: keyof typeof rds.types,
+  standby: boolean,
+  replicas: number,
+  storedGb: number,
+): Charge[] {
+  const type = rds.types[typeName]
+  const charges: Charge[] = [
+    {
+      kind: 'hourly',
+      what: `${typeName} ${standby ? 'primary and standby' : 'primary'}`,
+      units: 1,
+      usdPerHour: standby ? type.standbyHourlyUsd : type.hourlyUsd,
+    },
+    {
+      kind: 'storage',
+      what: 'Stored data',
+      gb: storedGb,
+      usdPerGbMonth: standby ? rds.standbyStorageUsdPerGbMonth : rds.storageUsdPerGbMonth,
+    },
+  ]
+  if (replicas > 0) {
+    charges.splice(1, 0, {
+      kind: 'hourly',
+      what: `${typeName} read replicas`,
+      units: replicas,
+      usdPerHour: type.hourlyUsd,
+    })
+    charges.push({
+      kind: 'storage',
+      what: 'Data on the replicas',
+      gb: storedGb * replicas,
+      usdPerGbMonth: rds.storageUsdPerGbMonth,
+    })
+  }
+  return charges
+}
+
+const GIB = 1024 ** 3
+const gib = (bytes: number) => `${(bytes / GIB).toFixed(2)} GiB`
+
+/** The length of the design's vectors: its embedding model's, or the usual one. */
+function dimensionsOf(project: Project): number {
+  const model = project.nodes.find((node) => node.type === 'embedding-model')
+  return Number(valuesOf('embedding-model', model?.params.aws ?? {}).dimensions)
+}
+
+/** Your code on Lambda, paid for by the request and by the time it runs. */
+const onLambda =
+  (type: 'agent' | 'tool'): Builder =>
+  (values) => {
+    const memory = values.memoryMb as number
+    // More memory brings more of a CPU, and one thread can't use more than one.
+    const speed = Math.min(1, memory / lambda.mbPerVcpu.value)
+    return {
+      model: {
+        kind: 'function',
+        concurrency: values.concurrency as number,
+        serviceMs: serviceMs[type].value / speed,
+        spread: 0.5,
+        timeoutMs: (values.timeoutS as number) * 1000,
+      },
+      charges: [
+        request('Requests', lambda.usdPerMillionRequests),
+        {
+          kind: 'run-time',
+          what: 'Running time',
+          gb: memory / 1024,
+          tiers: lambda.gbSecondTiers,
+          source: lambda.source,
+        },
+      ],
+      promise: sla.lambda,
+      numbers: [
+        numbered('Price per million requests', lambda.usdPerMillionRequests, usd),
+        numbered(
+          'Price per GB of memory, each second',
+          official(lambda.gbSecondTiers[0]!.usd, lambda.source),
+          usd,
+        ),
+        numbered('Most running at once, by default', lambda.concurrency),
+        numbered('Memory that brings one vCPU', lambda.mbPerVcpu, (n) => `${count(n)} MB`),
+        numbered('Most memory', lambda.maxMemoryMb, (n) => `${count(n)} MB`),
+        numbered('Longest time limit', lambda.maxTimeoutS, (n) => `${count(n)} s`),
+        numbered('Time for its own code with one vCPU', serviceMs[type], (ms) => `${ms} ms`),
+        promised(sla.lambda),
+      ],
+    }
+  }
 
 type Builder = (values: Values, project: Project, node: ProjectNode) => Setup
 
@@ -392,6 +530,155 @@ const builders: Record<ProjectNode['type'], Builder> = {
     }
   },
 
+  postgres: (values, project, node) => {
+    const typeName = values.instanceType as keyof typeof rds.types
+    const type = rds.types[typeName]
+    const replicas = values.replicas as number
+    // A network has at least two zones, so there is always room for a standby.
+    const zones = networkOf(project)?.zones ?? 3
+    const standby = values.standby === true
+    const storedGb = values.storedGb as number
+    const maxConnections = Math.min(
+      rds.maxConnections.value,
+      Math.floor((type.memoryGiB.value * 1024 ** 3) / rds.bytesPerConnection.value),
+    )
+    const writeMs = assumed.postgresWriteMs.value + (standby ? assumed.replicationMs.value : 0)
+    const callers = project.edges
+      .filter((edge) => edge.to === node.id)
+      .map((edge) => project.nodes.find((other) => other.id === edge.from)!)
+      .filter((caller) => caller.type === 'app-server')
+      .map((caller) => caller.id)
+    const promise = standby ? sla.rdsTwoZones : sla.rdsOneZone
+
+    const charges = onRds(typeName, standby, replicas, storedGb)
+
+    return {
+      model: cluster(serviceMs.postgres.value, type.vcpu.value, writeMs, {
+        engine: 'postgres',
+        replicas,
+        standby,
+        zones,
+        failoverS: rds.failoverS.value,
+        maxConnections,
+        connectionsPerServer: values.connections as number,
+        callers,
+      }),
+      charges,
+      promise,
+      numbers: [
+        numbered('vCPUs', type.vcpu),
+        numbered('Memory', type.memoryGiB, (n) => `${n} GiB`),
+        numbered('Price per instance hour', type.hourlyUsd, usd),
+        numbered('Price per hour with a standby', type.standbyHourlyUsd, usd),
+        numbered('Price per GB stored, a month', rds.storageUsdPerGbMonth, usd),
+        numbered('Memory per connection', rds.bytesPerConnection, (n) => `${count(n)} bytes`),
+        numbered('Most connections on any size', rds.maxConnections),
+        numbered('Most read replicas', rds.maxReplicas),
+        numbered('Time for the standby to take over', rds.failoverS, (n) => `${n} s`),
+        ...clusterNumbers('postgres', assumed.postgresWriteMs),
+        numbered('Extra time to write to the standby', assumed.replicationMs, (n) => `${n} ms`),
+        promised(promise),
+      ],
+    }
+  },
+
+  mongodb: (values, project) => {
+    const typeName = values.instanceType as keyof typeof ec2Types
+    const type = ec2Types[typeName]
+    const shards = values.shards as number
+    const copies = Number(values.copies)
+    const zones = Math.min(Number(values.zones), networkOf(project)?.zones ?? 3)
+    const majority = values.writeConcern === 'majority'
+    const writeMs =
+      assumed.mongodbWriteMs.value + (majority && copies > 1 ? assumed.replicationMs.value : 0)
+    const promise = serverPromise(zones, copies)
+    const warnings = []
+    if (copies === 1) {
+      warnings.push('With one copy, part of the data is gone while its server is down.')
+    } else if (!majority) {
+      warnings.push('Write concern 1: a write can be lost if the primary stops before copying it.')
+    }
+
+    return {
+      model: cluster(serviceMs.mongodb.value, type.vcpu.value, writeMs, {
+        engine: 'mongodb',
+        shards,
+        copies,
+        zones,
+        electionS: engines.mongodb.electionS.value,
+        majorityWrites: majority,
+      }),
+      charges: ownServers(
+        typeName,
+        type.hourlyUsd,
+        shards * copies,
+        (values.storedGb as number) * copies,
+      ),
+      promise,
+      warnings,
+      numbers: [
+        numbered('vCPUs', type.vcpu),
+        numbered('Price per server hour', type.hourlyUsd, usd),
+        numbered('Price per GB of disk, a month', ebs.gp3UsdPerGbMonth, usd),
+        numbered('Time to elect a new primary', engines.mongodb.electionS, (n) => `${n} s`),
+        numbered('Most copies that can vote', engines.mongodb.maxVotingMembers),
+        ...clusterNumbers('mongodb', assumed.mongodbWriteMs),
+        numbered('Extra time to wait for a majority', assumed.replicationMs, (n) => `${n} ms`),
+        promised(promise),
+      ],
+    }
+  },
+
+  cassandra: (values, project) => {
+    const typeName = values.instanceType as keyof typeof ec2Types
+    const type = ec2Types[typeName]
+    const nodes = values.nodes as number
+    const copies = Math.min(values.copies as number, nodes)
+    const zones = Math.min(Number(values.zones), networkOf(project)?.zones ?? 3)
+    const quorum = engines.quorum(copies)
+    const needs = (level: unknown) =>
+      level === 'one' ? 1 : level === 'all' ? copies : quorum.value
+    const readNeeds = needs(values.readLevel)
+    const writeNeeds = needs(values.writeLevel)
+    const promise = serverPromise(zones, copies)
+    const warnings = []
+    if ((values.copies as number) > nodes) {
+      warnings.push(`There are only ${nodes} nodes, so there are ${copies} copies of each key.`)
+    }
+    if (readNeeds + writeNeeds <= copies) {
+      warnings.push(
+        'A read can miss the latest write: the copies read and written don’t have to overlap.',
+      )
+    }
+
+    return {
+      model: cluster(serviceMs.cassandra.value, type.vcpu.value, assumed.cassandraWriteMs.value, {
+        engine: 'cassandra',
+        nodes,
+        copies,
+        readNeeds,
+        writeNeeds,
+        zones,
+      }),
+      charges: ownServers(
+        typeName,
+        type.hourlyUsd,
+        nodes,
+        (values.storedGb as number) * copies,
+      ),
+      promise,
+      warnings,
+      numbers: [
+        numbered('vCPUs', type.vcpu),
+        numbered('Price per server hour', type.hourlyUsd, usd),
+        numbered('Price per GB of disk, a month', ebs.gp3UsdPerGbMonth, usd),
+        numbered('Copies a quorum needs', quorum),
+        ...clusterNumbers('cassandra', assumed.cassandraWriteMs),
+        promised(promise),
+      ],
+    }
+  },
+
   'object-storage': (values) => {
     const standard = values.storageClass === 'standard'
     const price = s3.classes[standard ? 'standard' : 'standard-ia']
@@ -451,6 +738,109 @@ const builders: Record<ProjectNode['type'], Builder> = {
       ],
     }
   },
+
+  'embedding-model': (values) => ({
+    model: {
+      kind: 'limit',
+      serviceMs: values.latencyMs as number,
+      spread: 0.3,
+      readRps: (values.requestsPerMinute as number) / 60,
+      writeRps: 0,
+    },
+    charges: [
+      request('Tokens sent', embeddings.inputUsdPerMillion, { units: values.tokens as number }),
+    ],
+    promise: sla.bedrock,
+    numbers: [
+      numbered('Price per million tokens', embeddings.inputUsdPerMillion, usd),
+      numbered(
+        'Default rate limit',
+        embeddings.requestsPerMinute,
+        (n) => `${count(n)} requests/min`,
+      ),
+      numbered('Longest vector it makes', embeddings.longestVector),
+      numbered('Tokens in each text', assumed.embedTokens),
+      numbered('Default time to answer', serviceMs['embedding-model'], (ms) => `${ms} ms`),
+      promised(sla.bedrock),
+    ],
+  }),
+
+  'vector-db': (values, project) => {
+    const typeName = values.instanceType as keyof typeof rds.types
+    const type = rds.types[typeName]
+    const replicas = values.replicas as number
+    const standby = values.standby === true
+    const vectors = values.vectors as number
+    const dimensions = dimensionsOf(project)
+
+    const indexBytes =
+      vectors *
+      engines.vectorIndex.overhead.value *
+      (4 * dimensions + 8 * engines.vectorIndex.linksPerVector.value)
+    const room = type.memoryGiB.value * GIB * assumed.indexMemoryShare.value
+    const fits = indexBytes <= room
+    const slowdown = assumed.diskSearchSlowdown.value
+    const readMs = serviceMs['vector-db'].value * (fits ? 1 : slowdown)
+    const writeMs = assumed.vectorWriteMs.value + (standby ? assumed.replicationMs.value : 0)
+    // The index, the vectors themselves and the passage beside each.
+    const storedGb =
+      (indexBytes + vectors * (4 * dimensions + assumed.passageBytes.value)) / GIB
+    const promise = standby ? sla.rdsTwoZones : sla.rdsOneZone
+
+    return {
+      // It runs on PostgreSQL, so it fails over and scales like PostgreSQL.
+      model: cluster(readMs, type.vcpu.value, writeMs, {
+        engine: 'postgres',
+        replicas,
+        standby,
+        zones: networkOf(project)?.zones ?? 3,
+        failoverS: rds.failoverS.value,
+        maxConnections: rds.maxConnections.value,
+        // Connections aren't counted here.
+        connectionsPerServer: 0,
+        callers: [],
+      }),
+      charges: onRds(typeName, standby, replicas, storedGb),
+      promise,
+      warnings: fits
+        ? []
+        : [
+            `The index doesn’t fit in memory (about ${gib(indexBytes)} needed, ${gib(room)} to hold it), so searches read the disk and take about ${slowdown}× longer.`,
+          ],
+      numbers: [
+        numbered('vCPUs', type.vcpu),
+        numbered('Memory', type.memoryGiB, (n) => `${n} GiB`),
+        numbered(
+          'Index size',
+          near(
+            indexBytes,
+            engines.vectorIndex.overhead.source!,
+            'Worked out from the number and length of the vectors',
+          ),
+          gib,
+        ),
+        numbered('Share of memory the index can stay in', assumed.indexMemoryShare, percent),
+        numbered(
+          'Numbers in each vector',
+          official(dimensions, embeddings.longestVector.source!, 'Set on the embedding model'),
+        ),
+        numbered('Links kept for each vector', engines.vectorIndex.linksPerVector),
+        numbered('Index overhead', engines.vectorIndex.overhead, (n) => `${n}×`),
+        numbered('Price per instance hour', type.hourlyUsd, usd),
+        numbered('Price per hour with a standby', type.standbyHourlyUsd, usd),
+        numbered('Price per GB stored, a month', rds.storageUsdPerGbMonth, usd),
+        numbered('Time for the standby to take over', rds.failoverS, (n) => `${n} s`),
+        numbered('Requests at once per vCPU', assumed.dbAtOncePerVcpu),
+        numbered('Time for a search in memory', serviceMs['vector-db'], (ms) => `${ms} ms`),
+        numbered('Searches from disk are slower by', assumed.diskSearchSlowdown, (n) => `${n}×`),
+        numbered('Time to add a vector', assumed.vectorWriteMs, (ms) => `${ms} ms`),
+        promised(promise),
+      ],
+    }
+  },
+
+  agent: onLambda('agent'),
+  tool: onLambda('tool'),
 
   'virtual-network': (values) => {
     const gateways = values.nat === 'none' ? 0 : values.nat === 'one' ? 1 : Number(values.zones)

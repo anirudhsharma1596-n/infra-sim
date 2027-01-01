@@ -1,6 +1,6 @@
 import Dexie, { type EntityTable } from 'dexie'
 import { parseProject, type Project } from '../engine/project.ts'
-import { streaming } from '../scenarios/streaming/index.ts'
+import { createProject, scenarioIds, type ScenarioId } from '../scenarios/index.ts'
 import { useDesignStore } from './designStore.ts'
 
 interface SavedProject {
@@ -8,8 +8,25 @@ interface SavedProject {
   project: unknown
 }
 
-const db = new Dexie('system-sim') as Dexie & { projects: EntityTable<SavedProject, 'id'> }
+interface SavedLab {
+  id: string
+  code: unknown
+}
+
+const db = new Dexie('system-sim') as Dexie & {
+  projects: EntityTable<SavedProject, 'id'>
+  labs: EntityTable<SavedLab, 'id'>
+}
 db.version(1).stores({ projects: 'id' })
+db.version(2).stores({ labs: 'id' })
+
+/** The code last typed in a lab, if any. */
+export async function readLab(id: string): Promise<string | null> {
+  const saved = await db.labs.get(id)
+  return typeof saved?.code === 'string' ? saved.code : null
+}
+
+export const saveLab = (id: string, code: string) => db.labs.put({ id, code })
 
 const STORAGE_OFF =
   "Autosave is off because this browser won't store data. Use Export to keep your design."
@@ -26,15 +43,21 @@ async function loadSaved(id: string): Promise<{ project: Project | null; notice:
   return { project: null, notice: "Your saved design couldn't be read, so this is a new one." }
 }
 
-/** Puts the saved design, or a new one, into the store. */
-export async function restoreDesign() {
-  const { load, notify } = useDesignStore.getState()
+/** Puts the saved designs, or new ones, into the store, showing the one asked for. */
+export async function restoreDesign(shown: ScenarioId) {
+  const { load, park, notify } = useDesignStore.getState()
   try {
-    const { project, notice } = await loadSaved(streaming.id)
-    load(project ?? streaming.createProject())
-    notify(notice)
+    const notices: string[] = []
+    for (const id of scenarioIds) {
+      const { project, notice } = await loadSaved(id)
+      if (notice) notices.push(notice)
+      if (id === shown) load(project ?? createProject(id))
+      else park(project ?? createProject(id))
+    }
+    notify(notices[0] ?? null)
     useDesignStore.setState({ saveState: 'saved' })
   } catch {
+    useDesignStore.getState().open(shown)
     useDesignStore.setState({ saveState: 'off', notice: STORAGE_OFF })
   }
 }

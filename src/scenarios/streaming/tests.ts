@@ -1,10 +1,12 @@
-import type { ComponentType } from '../../catalog/types.ts'
+import { isDatabase, type ComponentType } from '../../catalog/types.ts'
 import type { Call, RequestRun, ScenarioTest } from '../../engine/logic/types.ts'
 import { catalog, recommendations, video } from './data.ts'
 
 const flatten = (call: Call): Call[] => [call, ...call.calls.flatMap(flatten)]
 const visits = (run: RequestRun, type: ComponentType) =>
   flatten(run.trace).filter((call) => call.type === type)
+/** Calls to a database, whichever one the design uses. */
+const stored = (run: RequestRun) => flatten(run.trace).filter((call) => isDatabase(call.type))
 
 const wantStatus = (run: RequestRun, wanted: number) =>
   run.response?.status === wanted
@@ -53,7 +55,7 @@ export const tests: ScenarioTest[] = [
     entry: api,
     check: (run) =>
       wantStatus(run, 200) ??
-      (visits(run, 'database').some((call) => call.op === 'get' && call.key === 'catalog')
+      (stored(run).some((call) => call.op === 'get' && call.key === 'catalog')
         ? null
         : "The database wasn't asked for the catalog.") ??
       (same(run.response?.body, catalog)
@@ -68,7 +70,7 @@ export const tests: ScenarioTest[] = [
     entry: api,
     check: (run) =>
       wantStatus(run, 200) ??
-      (visits(run, 'database').length
+      (stored(run).length
         ? 'The database was called again. Keep the list in the Cache after the first load.'
         : null) ??
       (visits(run, 'cache').some((call) => call.op === 'get' && call.status === 200)
@@ -104,20 +106,20 @@ export const tests: ScenarioTest[] = [
   {
     id: 'recommend',
     name: 'Recommendations',
-    expects: '200, with history from the database and the list from the AI model',
+    expects: '200, with history from the database and the list from the LLM',
     request: loggedIn('/recommend'),
     entry: api,
     check: (run) =>
       wantStatus(run, 200) ??
-      (visits(run, 'database').some((call) => call.op === 'get' && call.key === 'history:alice')
+      (stored(run).some((call) => call.op === 'get' && call.key === 'history:alice')
         ? null
         : "The watch history wasn't read from the database (key history:alice).") ??
       (visits(run, 'ai-model').some((call) => call.status === 200)
         ? null
-        : "The AI model didn't give a list. Send it { op: 'recommend', history }.") ??
+        : "The LLM didn't give a list. Send it { op: 'recommend', history }.") ??
       (same(run.response?.body, recommendations)
         ? null
-        : 'The body should be the list the AI model returned.'),
+        : 'The body should be the list the LLM returned.'),
   },
   {
     id: 'ai-down',
@@ -130,6 +132,6 @@ export const tests: ScenarioTest[] = [
       wantStatus(run, 200) ??
       (isMovieList(run.response?.body)
         ? null
-        : 'With the AI model down, answer with a fallback list of movies.'),
+        : 'With the LLM down, answer with a fallback list of movies.'),
   },
 ]

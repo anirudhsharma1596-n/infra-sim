@@ -8,8 +8,15 @@ export const componentTypes = [
   'app-server',
   'cache',
   'database',
+  'postgres',
+  'mongodb',
+  'cassandra',
   'object-storage',
   'ai-model',
+  'embedding-model',
+  'vector-db',
+  'agent',
+  'tool',
   'virtual-network',
 ] as const
 
@@ -30,4 +37,18 @@ export interface ComponentDef {
   calls: 'any' | readonly ComponentType[]
   /** The messages a built-in component understands, as written in code. */
   messages?: readonly string[]
+}
+
+/** The components that store records and answer the same get and put. */
+const databaseTypes: readonly ComponentType[] = ['database', 'postgres', 'mongodb', 'cassandra']
+
+export const isDatabase = (type: ComponentType) => databaseTypes.includes(type)
+
+/** The components whose code runs on AWS Lambda. */
+export const isFunction = (type: ComponentType) => type === 'agent' || type === 'tool'
+
+/** Whether a call changes what a store holds, as writes are counted apart. */
+export function sideOf(type: ComponentType, op: string | undefined): 'read' | 'write' {
+  const writes = (isDatabase(type) && op === 'put') || (type === 'vector-db' && op === 'upsert')
+  return writes ? 'write' : 'read'
 }

@@ -162,5 +162,7 @@
     "pattern": "steady",
     "averageRps": 500
   },
-  "failures": []
+  "failures": [],
+  "requests": [],
+  "records": ""
 }

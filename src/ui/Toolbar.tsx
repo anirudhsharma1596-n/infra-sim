@@ -1,8 +1,10 @@
 import { useReactFlow } from '@xyflow/react'
 import { useEffect, useRef } from 'react'
+import { isScenarioId } from '../scenarios/index.ts'
 import { useDesignStore } from '../store/designStore.ts'
 import { exportProject, readProjectFile } from '../store/files.ts'
 import { FIT } from './canvas/fit.ts'
+import { canvasRoute, goTo } from './nav/route.ts'
 
 const button =
   'cursor-pointer rounded-md border border-line px-3 py-1.5 text-sm hover:bg-page disabled:cursor-default disabled:opacity-40'
@@ -40,8 +42,14 @@ export function Toolbar() {
 
   async function importFile(file: File) {
     const result = await readProjectFile(file)
-    const { replace, notify } = useDesignStore.getState()
+    const { open, replace, notify } = useDesignStore.getState()
     if (!result.ok) return notify(result.reason)
+    const id = result.project.scenarioId
+    // A file for the other canvas goes there.
+    if (isScenarioId(id)) {
+      open(id)
+      goTo(canvasRoute(id))
+    }
     replace(result.project)
     if (result.project.nodes.some((node) => node.unreviewed)) {
       notify("This file includes code. You'll be asked before it runs.")

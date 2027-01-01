@@ -21,7 +21,15 @@ interface Design {
 export type Route = { ok: true; via?: string } | { ok: false; reason: string }
 
 /** Inside the virtual network, so no way out is needed. */
-const inside: ComponentType[] = ['load-balancer', 'app-server', 'cache']
+const inside: ComponentType[] = [
+  'load-balancer',
+  'app-server',
+  'cache',
+  'postgres',
+  'mongodb',
+  'cassandra',
+  'vector-db',
+]
 /** Reached by a gateway endpoint. */
 const byEndpoint: ComponentType[] = ['database', 'object-storage']
 

@@ -1,3 +1,4 @@
+import { rds } from '../../catalog/facts/aws.ts'
 import { valuesOf } from '../../catalog/settings.ts'
 import { networkOf } from '../../catalog/setup.ts'
 import type { ComponentType } from '../../catalog/types.ts'
@@ -11,15 +12,33 @@ import { button } from './styles.ts'
 const select = 'rounded-md border border-line bg-surface px-2 py-1 text-sm text-ink'
 
 const kinds: Record<FailureKind, { label: string; types: ComponentType[] | null }> = {
-  'kill-server': { label: 'Kill a server', types: ['app-server', 'cache'] },
+  'kill-server': {
+    label: 'Kill a server',
+    types: ['app-server', 'cache', 'postgres', 'mongodb', 'cassandra', 'vector-db'],
+  },
   'lose-zone': { label: 'Lose a zone', types: null },
   'slow-server': { label: 'Slow one server', types: ['app-server'] },
   slow: {
     label: 'Slow a component',
-    types: ['api-gateway', 'cdn', 'app-server', 'cache', 'database', 'object-storage', 'ai-model'],
+    types: [
+      'api-gateway',
+      'cdn',
+      'app-server',
+      'cache',
+      'database',
+      'postgres',
+      'mongodb',
+      'cassandra',
+      'object-storage',
+      'ai-model',
+      'embedding-model',
+      'vector-db',
+      'agent',
+      'tool',
+    ],
   },
   'empty-cache': { label: 'Empty a cache', types: ['cache', 'cdn'] },
-  'ai-down': { label: 'AI model down', types: ['ai-model'] },
+  'ai-down': { label: 'Model down', types: ['ai-model', 'embedding-model'] },
 }
 
 /** What a kind of failure can happen to, as [value, label] pairs. */
@@ -42,6 +61,13 @@ function hint(project: Project, failure: Failure): string | null {
   if (failure.kind === 'kill-server' && node?.type === 'app-server') {
     const { instances, maxInstances } = valuesOf(node.type, node.params.aws)
     if (maxInstances! > instances!) return 'Auto Scaling replaces the server after about 3 minutes.'
+  }
+  if (failure.kind === 'kill-server' && node?.type === 'postgres') {
+    const { standby } = valuesOf(node.type, node.params.aws)
+    if (!standby) return 'This stops the primary. There is no standby.'
+    const takesS = rds.failoverS.value
+    if (failure.forS > takesS && failure.atS + takesS < project.traffic.durationS) return null
+    return `The standby needs about ${takesS} s to take over. To see it, make the failure and the run last longer.`
   }
   return null
 }

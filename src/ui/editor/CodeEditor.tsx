@@ -5,14 +5,14 @@ import { useEffect, useRef } from 'react'
 import { displayName } from '../../engine/design.ts'
 import { codeFor } from '../../engine/logic/job.ts'
 import type { Project } from '../../engine/project.ts'
-import { streaming } from '../../scenarios/streaming/index.ts'
+import { scenarioOf } from '../../scenarios/index.ts'
 import { useDesignStore } from '../../store/designStore.ts'
 import { useDockStore } from '../../store/dockStore.ts'
 import { appearance, sendCompletions } from './setup.ts'
 
 function codeOf(project: Project, nodeId: string): string {
   const node = project.nodes.find((other) => other.id === nodeId)
-  return node ? codeFor(node, streaming) : ''
+  return node ? codeFor(node, scenarioOf(project)) : ''
 }
 
 function targetsOf(nodeId: string) {

@@ -9,6 +9,9 @@ import {
   dynamo,
   ec2Types,
   assumed,
+  embeddings,
+  lambda,
+  rds,
 } from './facts/aws.ts'
 import { serviceMs } from './facts/latency.ts'
 import type { ComponentType } from './types.ts'
@@ -31,6 +34,53 @@ export type ParamDef = { key: string; label: string; help?: string } & (
 
 const choices = (...values: string[]) => values.map((value) => ({ value, label: value }))
 
+const sized = (types: Record<string, { vcpu: { value: number }; memoryGiB: { value: number } }>) =>
+  Object.entries(types).map(([value, type]) => ({
+    value,
+    label: `${value} (${type.vcpu.value} vCPU, ${type.memoryGiB.value} GiB)`,
+  }))
+
+const count = (key: string, label: string, value: number, min: number, max: number): ParamDef => ({
+  key,
+  label,
+  kind: 'number',
+  default: value,
+  min,
+  max,
+  integer: true,
+})
+
+const storedGb: ParamDef = {
+  key: 'storedGb',
+  label: 'Stored data',
+  kind: 'number',
+  default: assumed.databaseStorageGb.value,
+  min: 0,
+  max: 100_000,
+  unit: 'GB',
+}
+
+const serverType: ParamDef = {
+  key: 'instanceType',
+  label: 'Server type',
+  kind: 'choice',
+  default: 't3.medium',
+  options: sized(ec2Types),
+}
+
+const consistencyLevel = (key: string, label: string): ParamDef => ({
+  key,
+  label,
+  kind: 'choice',
+  default: 'quorum',
+  options: [
+    { value: 'one', label: 'ONE' },
+    { value: 'quorum', label: 'QUORUM' },
+    { value: 'all', label: 'ALL' },
+  ],
+  help: 'How many copies must answer. QUORUM is more than half.',
+})
+
 const zones: ParamDef = {
   key: 'zones',
   label: 'Availability zones',
@@ -39,6 +89,22 @@ const zones: ParamDef = {
   options: choices('1', '2', '3'),
   help: 'Spreading over zones keeps some running when a zone fails.',
 }
+
+/** The settings of a Lambda function. */
+const onLambda = (timeoutS: number): ParamDef[] => [
+  {
+    ...count('memoryMb', 'Memory (MB)', 512, lambda.minMemoryMb.value, lambda.maxMemoryMb.value),
+    help: 'More memory brings more CPU, so your own code runs faster. You pay for memory × time.',
+  },
+  {
+    ...count('timeoutS', 'Time limit (s)', timeoutS, 1, lambda.maxTimeoutS.value),
+    help: 'A run that takes longer is stopped. Time spent waiting counts.',
+  },
+  {
+    ...count('concurrency', 'Most running at once', lambda.concurrency.value, 1, 1_000_000),
+    help: 'Requests beyond this are turned away.',
+  },
+]
 
 export const settings: Record<ComponentType, ParamDef[]> = {
   users: [],
@@ -242,15 +308,72 @@ export const settings: Record<ComponentType, ParamDef[]> = {
       ],
       help: 'Eventual reads cost half, and may briefly return old data.',
     },
+    storedGb,
+  ],
+  postgres: [
     {
-      key: 'storedGb',
-      label: 'Stored data',
-      kind: 'number',
-      default: assumed.databaseStorageGb.value,
-      min: 0,
-      max: 100_000,
-      unit: 'GB',
+      key: 'instanceType',
+      label: 'Instance type',
+      kind: 'choice',
+      default: 'db.t4g.medium',
+      options: sized(rds.types),
     },
+    {
+      ...count('replicas', 'Read replicas', 0, 0, rds.maxReplicas.value),
+      help: 'They share the reads. Writes still go to the primary.',
+    },
+    {
+      key: 'standby',
+      label: 'Standby in a second zone',
+      kind: 'toggle',
+      default: false,
+      help: 'Takes over when the primary fails. Costs about twice as much for the primary.',
+    },
+    {
+      ...count('connections', 'Connections each app server keeps open', 20, 1, 5000),
+      help: 'PostgreSQL allows only so many, however many servers ask.',
+    },
+    storedGb,
+  ],
+  mongodb: [
+    serverType,
+    {
+      ...count('shards', 'Shards', 1, 1, 12),
+      help: 'Each holds part of the keys, by their hash.',
+    },
+    {
+      key: 'copies',
+      label: 'Copies of each shard',
+      kind: 'choice',
+      default: '3',
+      options: choices('1', '3', '5', '7'),
+      help: 'One primary and its secondaries. Most of them must be up to elect a primary.',
+    },
+    {
+      key: 'writeConcern',
+      label: 'Write concern',
+      kind: 'choice',
+      default: 'majority',
+      options: [
+        { value: 'majority', label: 'Majority' },
+        { value: '1', label: '1 (the primary only)' },
+      ],
+      help: 'How many copies must have a write before it is confirmed.',
+    },
+    zones,
+    storedGb,
+  ],
+  cassandra: [
+    serverType,
+    count('nodes', 'Nodes', 3, 1, 24),
+    {
+      ...count('copies', 'Copies of each key', 3, 1, 5),
+      help: 'Also called the replication factor.',
+    },
+    consistencyLevel('readLevel', 'Read consistency'),
+    consistencyLevel('writeLevel', 'Write consistency'),
+    zones,
+    storedGb,
   ],
   'object-storage': [
     {
@@ -296,6 +419,16 @@ export const settings: Record<ComponentType, ParamDef[]> = {
       unit: 'requests/min',
     },
     {
+      key: 'toolCalls',
+      label: 'Tools it asks for before answering',
+      kind: 'number',
+      default: 1,
+      min: 0,
+      max: 10,
+      integer: true,
+      help: 'The model is scripted. Given a chat with tools, it asks for them this many times, then answers. Add each result to the messages with role "tool".',
+    },
+    {
       key: 'latencyMs',
       label: 'Time to answer',
       kind: 'number',
@@ -324,6 +457,51 @@ export const settings: Record<ComponentType, ParamDef[]> = {
       integer: true,
     },
   ],
+  'embedding-model': [
+    {
+      key: 'dimensions',
+      label: 'Numbers in each vector',
+      kind: 'choice',
+      default: '1024',
+      options: choices('256', '512', '1024'),
+      help: 'Longer vectors take more memory in the vector database.',
+    },
+    {
+      ...count('requestsPerMinute', 'Rate limit', embeddings.requestsPerMinute.value, 1, 10_000_000),
+      unit: 'requests/min',
+    } as ParamDef,
+    {
+      ...count('latencyMs', 'Time to answer', serviceMs['embedding-model'].value, 1, 60_000),
+      unit: 'ms',
+    } as ParamDef,
+    count('tokens', 'Tokens in each text', assumed.embedTokens.value, 1, 8192),
+  ],
+  'vector-db': [
+    {
+      key: 'instanceType',
+      label: 'Instance type',
+      kind: 'choice',
+      default: 'db.t4g.medium',
+      options: sized(rds.types),
+    },
+    {
+      ...count('vectors', 'Stored vectors', 100_000, 1, 100_000_000),
+      help: 'Each takes room in the index, which has to fit in memory to be quick.',
+    },
+    {
+      ...count('replicas', 'Read replicas', 0, 0, rds.maxReplicas.value),
+      help: 'They share the searches. Changes still go to the primary.',
+    },
+    {
+      key: 'standby',
+      label: 'Standby in a second zone',
+      kind: 'toggle',
+      default: false,
+      help: 'Takes over when the primary fails. Costs about twice as much for the primary.',
+    },
+  ],
+  agent: onLambda(30),
+  tool: onLambda(10),
   'virtual-network': [
     {
       key: 'zones',
@@ -354,7 +532,7 @@ export const settings: Record<ComponentType, ParamDef[]> = {
         { value: 'one', label: 'One, in zone a' },
         { value: 'per-zone', label: 'One in each zone' },
       ],
-      help: 'The way out from a private subnet, for example to the AI model.',
+      help: 'The way out from a private subnet, for example to the LLM.',
     },
     {
       key: 'endpoints',

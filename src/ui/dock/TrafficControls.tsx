@@ -1,5 +1,5 @@
 import { MAX_DURATION_S, MAX_RPS, type Project } from '../../engine/project.ts'
-import { streaming } from '../../scenarios/streaming/index.ts'
+import { scenarioOf } from '../../scenarios/index.ts'
 import { useDesignStore } from '../../store/designStore.ts'
 import { NumberField } from '../NumberField.tsx'
 
@@ -10,9 +10,10 @@ const patterns: Record<Project['traffic']['pattern'], { label: string; hint: str
 }
 
 export function TrafficControls() {
-  const traffic = useDesignStore((state) => state.project.traffic)
+  const project = useDesignStore((state) => state.project)
+  const { traffic } = project
   const { setTraffic } = useDesignStore.getState()
-  const { requests } = streaming.load
+  const { requests } = scenarioOf(project).load
   const total = requests.reduce((sum, request) => sum + (traffic.mix[request.name] ?? 0), 0)
 
   return (

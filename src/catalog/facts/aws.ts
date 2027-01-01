@@ -35,6 +35,15 @@ const url = {
   healthChecks: `${DOCS}/elasticloadbalancing/latest/application/target-group-health-checks.html`,
   vpcPrices: `${SITE}/vpc/pricing/`,
   transferPrices: `${PRICES}/AWSDataTransfer/current/us-east-1/index.json`,
+  rdsPrices: `${PRICES}/AmazonRDS/current/us-east-1/index.json`,
+  rdsLimits: `${DOCS}/AmazonRDS/latest/UserGuide/CHAP_Limits.html`,
+  rdsFailover: `${DOCS}/AmazonRDS/latest/UserGuide/Concepts.MultiAZ.Failover.html`,
+  ebsPrices: `${SITE}/ebs/pricing/`,
+  lambdaPrices: `${PRICES}/AWSLambda/current/us-east-1/index.json`,
+  lambdaLimits: `${DOCS}/lambda/latest/dg/gettingstarted-limits.html`,
+  lambdaMemory: `${DOCS}/lambda/latest/dg/configuration-memory.html`,
+  embedPrices: `${PRICES}/AmazonBedrock/current/us-east-1/index.json`,
+  embedModel: `${DOCS}/bedrock/latest/userguide/titan-embedding-models.html`,
 }
 
 const instance = (
@@ -101,6 +110,41 @@ export const s3 = {
   },
 }
 
+const rdsType = (vcpu: number, memoryGiB: number, hourlyUsd: number, standbyHourlyUsd: number) => ({
+  vcpu: official(vcpu, url.rdsPrices),
+  memoryGiB: official(memoryGiB, url.rdsPrices),
+  hourlyUsd: official(hourlyUsd, url.rdsPrices, 'One zone'),
+  /** The primary and its standby together. */
+  standbyHourlyUsd: official(standbyHourlyUsd, url.rdsPrices, 'Multi-AZ, one standby'),
+})
+
+/** RDS for PostgreSQL. */
+export const rds = {
+  types: {
+    'db.t4g.medium': rdsType(2, 4, 0.065, 0.129),
+    'db.m7g.large': rdsType(2, 8, 0.168, 0.337),
+    'db.m7g.xlarge': rdsType(4, 16, 0.337, 0.674),
+    'db.r7g.large': rdsType(2, 16, 0.239, 0.478),
+    'db.r7g.xlarge': rdsType(4, 32, 0.478, 0.956),
+  },
+  storageUsdPerGbMonth: official(0.115, url.rdsPrices, 'gp3, one zone'),
+  standbyStorageUsdPerGbMonth: official(0.23, url.rdsPrices, 'gp3, Multi-AZ'),
+  /** Memory divided by this is how many connections are allowed by default. */
+  bytesPerConnection: official(9_531_392, url.rdsLimits),
+  maxConnections: official(5000, url.rdsLimits),
+  maxReplicas: official(15, url.rdsLimits),
+  failoverS: near(90, url.rdsFailover, 'AWS says “typically 60–120 seconds”'),
+}
+
+/** Disks for the databases you run yourself, per GB stored. */
+export const ebs = {
+  gp3UsdPerGbMonth: near(
+    0.08,
+    url.ebsPrices,
+    'AWS’s examples on that page use this rate without naming a region',
+  ),
+}
+
 const TB = 1024
 const tiers = (...steps: [number | null, number][]): Tier[] =>
   steps.map(([upTo, usd]) => ({ upTo, usd }))
@@ -163,6 +207,31 @@ export const bedrock = {
   ),
 }
 
+/** Amazon Titan Text Embeddings V2. */
+export const embeddings = {
+  longestVector: official(1024, url.embedModel),
+  // The price list gives $0.00002 for 1,000 tokens.
+  inputUsdPerMillion: official(0.02, url.embedPrices),
+  requestsPerMinute: near(
+    6000,
+    url.bedrockLimits,
+    'Quotas vary by account and may have changed',
+  ),
+}
+
+/** x86 functions. */
+export const lambda = {
+  usdPerMillionRequests: official(0.2, url.lambdaPrices),
+  /** By the GB-second, getting cheaper over the month. */
+  gbSecondTiers: tiers([6_000_000_000, 0.0000166667], [15_000_000_000, 0.000015], [null, 0.0000133334]),
+  source: url.lambdaPrices,
+  concurrency: official(1000, url.lambdaLimits, 'For a whole region; new accounts start lower'),
+  minMemoryMb: official(128, url.lambdaLimits),
+  maxMemoryMb: official(10_240, url.lambdaLimits),
+  mbPerVcpu: official(1769, url.lambdaMemory),
+  maxTimeoutS: official(1800, url.lambdaLimits),
+}
+
 export const alb = {
   usdPerHour: official(0.0225, url.elbPrices),
   usdPerLcuHour: official(0.008, url.elbPrices),
@@ -183,6 +252,8 @@ export const sla = {
   ec2OneZone: official(0.995, `${SITE}/compute/sla/`, 'One instance'),
   ec2TwoZones: official(0.9999, `${SITE}/compute/sla/`, 'Instances in two or more zones'),
   dynamo: official(0.9999, `${SITE}/dynamodb/sla/`),
+  rdsOneZone: official(0.995, `${SITE}/rds/sla/`, 'One instance'),
+  rdsTwoZones: official(0.9995, `${SITE}/rds/sla/`, 'With a standby in a second zone'),
   s3Standard: official(0.999, `${SITE}/s3/sla/`),
   s3StandardIa: official(0.99, `${SITE}/s3/sla/`),
   cloudfront: official(0.999, `${SITE}/cloudfront/sla/`),
@@ -190,6 +261,7 @@ export const sla = {
   cacheOneZone: official(0.995, `${SITE}/elasticache/sla/`),
   cacheMultiZone: official(0.9999, `${SITE}/elasticache/sla/`),
   bedrock: official(0.999, `${SITE}/bedrock/sla/`),
+  lambda: official(0.9995, `${SITE}/lambda/sla/`),
   alb: official(0.9999, `${SITE}/elasticloadbalancing/sla/`),
   nat: official(0.999, `${SITE}/vpc/sla/`),
 }
@@ -215,4 +287,20 @@ export const assumed = {
   videoStorageGb: guess(1000),
   requestsPerConnection: guess(10),
   natKbPerCall: guess(4),
+  dbAtOncePerVcpu: guess(4),
+  postgresWriteMs: guess(10),
+  mongodbWriteMs: guess(8),
+  cassandraWriteMs: guess(3),
+  /** Waiting for a second server to confirm a write. */
+  replicationMs: guess(2),
+  databaseQueue: guess(500),
+  /** Tokens in one text that is embedded. */
+  embedTokens: guess(50),
+  /** The passage kept beside each vector. */
+  passageBytes: guess(2000),
+  /** The share of a database's memory its index can stay in. */
+  indexMemoryShare: guess(0.6),
+  /** How much slower a search is when it has to read the disk. */
+  diskSearchSlowdown: guess(10),
+  vectorWriteMs: guess(20),
 }

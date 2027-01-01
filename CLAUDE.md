@@ -44,13 +44,102 @@ sees the effect on correctness, latency, errors, availability and cost. The spec
   `src/index.css` (`bg-page`, `bg-surface`, `border-line`, `text-ink`, `text-muted`), not fixed
   shades. The canvas, code editor and charts must follow the theme too.
 
+## The wider plan (agreed 2027-01-01)
+
+The app grows from one design exercise into a set of menus. The order replaces spec section 11
+from M5 on.
+
+- Cloud, Databases and AI Infra add boxes to one canvas, and they can all be wired together.
+- System Design picks the challenge, which sets the tests and the traffic.
+- Distributed Systems and DSA are algorithm labs: your code, tests and a picture of the result.
+  Later an algorithm can run inside a box (a cache rule, a sharding function).
+- Training (SFT, DPO, RLHF) will be lessons, not boxes.
+
+Order, one step at a time:
+
+1. Sidebar menu and the algorithm lab with consistent hashing. **Done 2027-01-01.**
+2. Databases: PostgreSQL, MongoDB, Cassandra (the database half of M5; Azure comes later).
+   **Done 2027-01-01.**
+3. AI Infra on the canvas (LLM, embedding model, vector DB, tool, agent loop) and a blank canvas
+   where the learner defines the requests. **Done 2027-01-01.**
+4. More algorithms, then more challenges, training lessons and DSA.
+
+AI models are simulated with scripted answers: no API key, no cost, the same result every run
+(agreed 2027-01-01).
+
+## How the menus and labs work
+
+- `src/ui/nav/sections.ts` lists the menus. A test checks that every component is in one.
+- The screen is in the address (`#/lab/consistent-hashing`, anything else is the canvas).
+- The two canvases are the streaming service (`#/`) and the blank one (`#/blank`).
+- A lab is: `src/engine/labs` (what the code is asked and how it is judged), `src/labs` (starter
+  and answer), `src/store/labStore.ts` and `src/ui/lab`. Lab code runs in the same sandbox and is
+  saved apart from the design (`labs` table).
+- Rings in the hashing lab are told apart by position and letter, not only colour.
+
 ## Status
 
 - M0 setup and M1 canvas are done (2026-12-31).
 - M2 code and logic run is done (2027-01-01).
 - M3 load engine, traffic controls and charts are done (2027-01-01).
 - M4 AWS settings, failures and cost are done (2027-01-01). The spec says to stop here and let a
-  few people try it. M5 is not started.
+  few people try it.
+- Steps 1 to 3 of the wider plan are done (2027-01-01). Step 4 is not started.
+
+## How the databases work
+
+- `database` (DynamoDB), `postgres` (RDS), `mongodb` and `cassandra` (your own EC2 servers) share
+  the id prefix `db` and the `get`/`put` messages, so they can be swapped without editing code.
+  `isDatabase` in `src/catalog/types.ts` is the one test for "is this a database".
+- DynamoDB is a rate limit and turns the excess away. The other three have the `cluster` load
+  model: they queue and slow down. Which servers are up is `src/engine/load/cluster.ts`.
+- PostgreSQL: replicas add reads only, and the simulator sends reads to them by itself. The
+  standby needs about 90 s, so a shorter failure never shows it take over. App servers beyond
+  its connection limit are refused.
+- MongoDB: reads and writes go to each shard's primary. A shard needs most of its copies up.
+- Cassandra: a read asks as many copies as its consistency level, a write goes to every copy.
+- A database key that is the same for every request (`catalog`) always goes to one shard or set
+  of nodes; other keys are spread evenly. That is why more shards don't help a popular key.
+- Stale reads (R + W ≤ RF, or replica lag) and lost writes (write concern 1) are warnings and
+  event text only. They are not simulated.
+- Like app servers and caches, new databases start in one zone, so losing it stops them all.
+- Estimates: 4 requests at once per vCPU, read and write times, 2 ms to copy a write, 500 that
+  can wait, disk price, and failover and election times (based on official pages).
+
+## How the AI boxes work
+
+- `ai-model` is now labelled "LLM"; its type and id prefix (`ai`) are unchanged. The others are
+  `embedding-model`, `vector-db`, `agent` and `tool`.
+- The LLM is scripted. Given `{ op: 'chat', messages, tools }` it asks for the offered tools one at
+  a time, `toolCalls` times (counted from messages with role `tool`), then answers. Vectors are
+  made up from the text and the vector DB holds sample passages. Settings that change an answer
+  reach the sandbox as a node's `options` (`designOf`).
+- `agent` and `tool` are the learner's code on Lambda, load model `function`: no queue, and room
+  for concurrency ÷ run time. A run lasts as long as its own code plus what it waits for (taken
+  from the sampled journeys of the second before), the excess is turned away, and a run over the
+  time limit fails. Cost is per request and per GB-second.
+- The vector DB is pgvector on RDS and uses the `cluster` model, like PostgreSQL. The index needs
+  vectors × 1.1 × (4 × dimensions + 8 × 16) bytes; over 60% of memory, searches are 10× slower.
+  Dimensions come from the design's embedding model.
+- Functions are outside the virtual network rules, so Lambda's limits on connections to RDS are
+  not modelled.
+- Not built: real AI calls, judging answers, the chat growing with each loop, GPU servers.
+- Estimates: time for agent and tool code, embedding and search times, tokens per text, passage
+  size, the 60% and 10× above, and the time to add a vector.
+
+## How the blank canvas works
+
+- The challenge is built from the project: `Project.requests` (name, path, what differs, body,
+  expected status, p99 target) and `Project.records` (JSON the stores start with).
+  `scenarioOf(project)` in `src/scenarios/index.ts` gives the challenge for either canvas; use it
+  instead of importing `streaming`.
+- The store holds the shown canvas and keeps the other in `parked`, each with its own undo. Both
+  are saved, by scenario id. Run and load results are cleared when the canvas changes.
+- `traffic.mix` is keyed by request name, so renaming a request moves its share.
+- A request name must match `REQUEST_NAME`: the editor holds anything else back, because a saved
+  project with a bad name would not load.
+- "Load example" (`src/scenarios/blank/example.ts`) is one undo step that restores the whole
+  canvas, requests included.
 
 ## How M4 works
 
@@ -79,8 +168,8 @@ sees the effect on correctness, latency, errors, availability and cost. The spec
   can take (`src/engine/load/profile.ts`, at most 128 per type). `runLoad` then does the maths over
   those paths in its own worker (`src/store/load.worker.ts`) and runs no learner code.
 - Each second: arrivals, queues, then 1,000 sampled journeys. Wait is backlog over capacity plus
-  M/M/c (load capped at 0.99). The database and AI model turn the excess away instead of queueing,
-  with separate read and write limits. Error rate comes from the path shares, not the samples.
+  M/M/c (load capped at 0.99). DynamoDB, the models and functions turn the excess away instead of
+  queueing; DynamoDB has separate read and write limits. Error rate comes from the path shares, not the samples.
 - What is turned away never reaches the next component, so each second repeats until that
   settles. Requests that only joined a queue count as sent on in the same second, which can show
   as a one-second bump downstream.

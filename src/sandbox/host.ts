@@ -1,13 +1,14 @@
 // Starts a sealed iframe, runs a job in a worker inside it, and throws the whole
 // thing away afterwards.
 import runner from 'virtual:sandbox-runner'
+import type { ShardJob, ShardResult } from '../engine/labs/hashing.ts'
 import type { ProfileJob, RequestProfile } from '../engine/load/types.ts'
 import type { LogicJob, RequestRun } from '../engine/logic/types.ts'
 import { messageSchema } from './messages.ts'
 
 export const TIMEOUT_MS = 3000
-/** A load profile runs the code hundreds of times, so it has longer overall. */
-const PROFILE_LIMIT_MS = 20_000
+/** A load profile or a lab runs the code many times, so it has longer overall. */
+const LONG_LIMIT_MS = 20_000
 const START_TIMEOUT_MS = 10_000
 
 /** No network at all. blob: is how the worker itself is loaded. */
@@ -34,11 +35,14 @@ parent.postMessage({ type: 'ready' }, '*')
 export type SandboxResult =
   | { kind: 'done'; runs: RequestRun[] }
   | { kind: 'profiled'; profiles: RequestProfile[] }
+  | { kind: 'sharded'; result: ShardResult }
   /** Code ran too long. test and component say where it was, if it got that far. */
   | { kind: 'timeout'; test?: number; component?: string }
   | { kind: 'crashed'; message: string }
 
-export function runInSandbox(job: LogicJob | ProfileJob): Promise<SandboxResult> {
+export function runInSandbox(job: LogicJob | ProfileJob | ShardJob): Promise<SandboxResult> {
+  // Long jobs are many short steps, each with its own time limit.
+  const long = job.kind !== 'tests'
   return new Promise((resolve) => {
     const frame = document.createElement('iframe')
     // Scripts only. Without allow-same-origin the frame can't reach our storage.
@@ -77,22 +81,21 @@ export function runInSandbox(job: LogicJob | ProfileJob): Promise<SandboxResult>
 
       if (message.type === 'ready') {
         startTimer()
-        if (job.kind === 'profile') {
-          limit = window.setTimeout(
-            () => finish({ kind: 'timeout', ...where }),
-            PROFILE_LIMIT_MS,
-          )
+        if (long) {
+          limit = window.setTimeout(() => finish({ kind: 'timeout', ...where }), LONG_LIMIT_MS)
         }
         // The frame's origin is opaque, so '*' is the only target it can have.
         frame.contentWindow!.postMessage({ runner, job }, '*')
       } else if (message.type === 'enter') {
         where = { test: message.test, component: message.component }
-        // A profile is stuck when it stops getting anywhere.
-        if (job.kind === 'profile') startTimer()
+        // A long job is stuck when it stops getting anywhere.
+        if (long) startTimer()
       } else if (message.type === 'done') {
         finish({ kind: 'done', runs: message.runs })
       } else if (message.type === 'profiled') {
         finish({ kind: 'profiled', profiles: message.profiles })
+      } else if (message.type === 'sharded') {
+        finish({ kind: 'sharded', result: { owners: message.owners, error: message.error } })
       } else {
         finish({ kind: 'crashed', message: message.message })
       }

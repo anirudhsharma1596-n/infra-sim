@@ -41,6 +41,8 @@ export type Charge =
       estimate: boolean
     }
   | { kind: 'storage'; what: string; gb: number; usdPerGbMonth: Fact }
+  /** Paid for the time code runs, by the memory it is given. */
+  | { kind: 'run-time'; what: string; gb: number; tiers: Tier[]; source: string }
   /** Paid per GB read or passed through. */
   | { kind: 'data'; what: string; usdPerGb: Fact }
   /** Sent to users. 'internet' tiers count the whole account's data together. */
@@ -69,6 +71,8 @@ export interface Usage {
   toUsersKbPerS: number
   /** Data read here or passing through, where that is charged for. */
   throughKbPerS: number
+  /** How many runs of its code are going on at once. Only functions use it. */
+  running?: number
 }
 
 export interface CostLine {
@@ -143,6 +147,10 @@ export function monthlyCost(items: Billed[]): CostReport {
         const rate = charge.side === 'write' ? usage.writesPerS : usage.readsPerS
         const amount = rate * SECONDS * charge.units
         add('requests', tiered(amount, charge.tiers) / charge.per, charge.source, charge.estimate)
+      } else if (charge.kind === 'run-time') {
+        const gbSeconds = (usage.running ?? 0) * charge.gb * SECONDS
+        // How long each run takes is an estimate.
+        add('servers', tiered(gbSeconds, charge.tiers), charge.source, true)
       } else if (charge.kind === 'storage') {
         const { gb, usdPerGbMonth } = charge
         add('storage', gb * usdPerGbMonth.value, usdPerGbMonth.source, usdPerGbMonth.estimate)

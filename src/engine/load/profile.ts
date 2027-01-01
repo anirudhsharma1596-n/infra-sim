@@ -1,6 +1,7 @@
 // Finds every path a request can take, by running it again and again and
 // choosing how things turn out: each cache lookup hits or misses, and each call
 // is answered or turned away. Runs in the sandbox, as it runs the learner's code.
+import { isDatabase, sideOf } from '../../catalog/types.ts'
 import { runOne } from '../logic/run.ts'
 import type { Call, CodeError, Control, LogicHost, RequestRun } from '../logic/types.ts'
 import type {
@@ -20,7 +21,7 @@ const MAX_CHOICES = 16
 
 /** One choice made during a run. `flipped` means a hit, or a call turned away. */
 type Choice = { flipped: boolean } & (
-  | { kind: 'call'; component: string; side: Side }
+  | { kind: 'call'; component: string; side: Side; key?: string }
   | { kind: 'lookup'; store: string; holder: string; inMemory: boolean; key: string }
 )
 
@@ -41,9 +42,11 @@ async function explore(
   const decide = () => choices.length < MAX_CHOICES && (script[choices.length] ?? false)
 
   const control: Control = {
-    rejects(component, side) {
+    rejects(component, side, key) {
       const flipped = decide()
-      if (choices.length < MAX_CHOICES) choices.push({ kind: 'call', component, side, flipped })
+      if (choices.length < MAX_CHOICES) {
+        choices.push({ kind: 'call', component, side, flipped, ...(key !== undefined && { key }) })
+      }
       return flipped
     },
     lookup(holder, key, inMemory) {
@@ -63,28 +66,36 @@ async function explore(
     },
   }
 
-  const item = { request: request.samples[sample]!, entry: request.entry }
+  const item = { request: request.samples[sample]!, entry: request.entry, to: request.to }
   const run = await runOne(job, host, item, index, control)
   return { run, choices }
 }
 
-/** Calls that overlap in time were made together. */
-function stages(calls: Call[]): Visit[][] {
+/**
+ * Calls that overlap in time were made together. `twins` are the same calls made
+ * for another video or user, which shows whether a key depends on who asks.
+ */
+function stages(calls: Call[], twins: Call[] = []): Visit[][] {
+  const twinOf = new Map(calls.map((call, i) => [call, twins[i]]))
   const result: Visit[][] = []
   let end = -Infinity
   for (const call of [...calls].sort((a, b) => a.startMs - b.startMs)) {
     if (call.startMs >= end) result.push([])
-    result.at(-1)!.push(toVisit(call))
+    result.at(-1)!.push(toVisit(call, twinOf.get(call)))
     end = Math.max(end, call.endMs)
   }
   return result
 }
 
-const toVisit = (call: Call): Visit => ({
+const toVisit = (call: Call, twin?: Call): Visit => ({
   component: call.component,
-  side: call.type === 'database' && call.op === 'put' ? 'write' : 'read',
+  side: sideOf(call.type, call.op),
   rejected: call.rejected ?? false,
-  stages: stages(call.calls),
+  stages: stages(call.calls, twin?.calls),
+  ...(isDatabase(call.type) &&
+    call.key !== undefined &&
+    twin?.component === call.component &&
+    twin.key === call.key && { key: call.key }),
   ...(call.via && { via: call.via }),
   ...(call.blocked && { blocked: true }),
 })
@@ -115,8 +126,10 @@ async function profileRequest(
 
     const decisions = choices.map((choice, i): Decision => {
       if (choice.kind === 'call') {
-        const { component, side, flipped } = choice
-        return { kind: 'call', component, side, ok: !flipped }
+        const { component, side, flipped, key } = choice
+        const twin = second.choices[i]
+        const shared = key !== undefined && twin?.kind === 'call' && twin.key === key
+        return { kind: 'call', component, side, ok: !flipped, ...(shared && { key }) }
       }
       const other = second.choices[i]
       const perItem = other?.kind === 'lookup' && other.store !== choice.store
@@ -131,7 +144,7 @@ async function profileRequest(
       }
       return { kind: 'lookup', group: id, hit: choice.flipped }
     })
-    variants.push({ decisions, root: toVisit(run.trace), ok: succeeded(run) })
+    variants.push({ decisions, root: toVisit(run.trace, second.run.trace), ok: succeeded(run) })
 
     // Mistakes met only because a call was turned away are just failures.
     if (!choices.some((choice) => choice.kind === 'call' && choice.flipped)) error ??= run.error

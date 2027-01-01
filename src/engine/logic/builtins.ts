@@ -1,7 +1,8 @@
 // The components that need no code. Each answers from the scenario's data.
 import { components } from '../../catalog/index.ts'
-import type { ComponentType } from '../../catalog/types.ts'
-import type { ScenarioData, SimResponse } from './types.ts'
+import { isDatabase, type ComponentType } from '../../catalog/types.ts'
+import { hash } from '../hash.ts'
+import type { NodeOptions, ScenarioData, SimResponse } from './types.ts'
 
 export type BuiltIn = (message: unknown, now: number) => SimResponse
 
@@ -11,6 +12,12 @@ interface Message {
   value?: unknown
   ttlSeconds?: unknown
   history?: unknown
+  messages?: unknown
+  tools?: unknown
+  text?: unknown
+  vector?: unknown
+  k?: unknown
+  id?: unknown
 }
 
 const ok = (body: unknown = null): SimResponse => ({ status: 200, body })
@@ -45,13 +52,76 @@ function store(type: ComponentType, contents: Record<string, unknown>): BuiltIn 
   }
 }
 
-export function createBuiltIn(type: ComponentType, data: ScenarioData): BuiltIn {
-  if (type === 'database') return store(type, data.database)
-  if (type === 'object-storage') return store(type, data.storage)
-  if (type === 'cache') return store(type, {})
+/** What the vector database holds before anything is put in it. */
+const PASSAGES = [
+  'Orders leave our warehouse within two working days.',
+  'A refund reaches your card in five to ten days.',
+  'You can change an order until it is packed.',
+  'Standard delivery takes three to five working days.',
+  'Returns are free within thirty days.',
+  'We send a tracking link once a parcel is on its way.',
+].map((text, i) => [`passage${i + 1}`, text] as const)
+
+const MAX_MATCHES = 10
+
+/** A model that follows a script: no real model is ever asked. */
+function languageModel(data: ScenarioData, { toolCalls = 1 }: NodeOptions): BuiltIn {
+  return (message) => {
+    const { op, history, messages, tools } = (message ?? {}) as Message
+    if (op === 'recommend' && Array.isArray(history)) return ok(data.recommendations)
+    if (op !== 'chat' || !Array.isArray(messages)) return usage('ai-model')
+
+    const said = messages as { role?: unknown; content?: unknown }[]
+    const done = said.filter((item) => item?.role === 'tool').length
+    const offered = Array.isArray(tools) ? tools.filter((item) => typeof item === 'string') : []
+    if (offered.length === 0 || done >= toolCalls) {
+      return ok({ answer: 'This is the model’s sample answer.' })
+    }
+    const question = said.findLast((item) => item?.role === 'user')?.content
+    return ok({ tool: offered[done % offered.length], input: question ?? null })
+  }
+}
+
+/** Made-up numbers that depend only on the text, so the same text matches itself. */
+function embeddingModel({ dimensions = 1024 }: NodeOptions): BuiltIn {
+  return (message) => {
+    const { op, text } = (message ?? {}) as Message
+    if (op !== 'embed' || typeof text !== 'string') return usage('embedding-model')
+    const vector = [0, 1, 2, 3].map((i) => (hash(`${i}:${text}`) % 2000) / 1000 - 1)
+    return ok({ vector, dimensions })
+  }
+}
+
+function vectorDatabase(): BuiltIn {
+  const passages = new Map<string, string>(PASSAGES)
 
   return (message) => {
-    const { op, history } = (message ?? {}) as Message
-    return op === 'recommend' && Array.isArray(history) ? ok(data.recommendations) : usage(type)
+    const { op, vector, k, id, text } = (message ?? {}) as Message
+    if (op === 'upsert' && typeof id === 'string' && typeof text === 'string') {
+      passages.set(id, text)
+      return ok()
+    }
+    if (op !== 'search' || !Array.isArray(vector)) return usage('vector-db')
+
+    const wanted = typeof k === 'number' ? Math.max(0, Math.min(MAX_MATCHES, k)) : 3
+    const query = JSON.stringify(vector)
+    const matches = [...passages]
+      .map(([id, text]) => ({ id, text, score: (hash(`${query}:${id}`) % 1000) / 1000 }))
+      .sort((a, b) => b.score - a.score)
+      .slice(0, wanted)
+    return ok({ matches })
   }
+}
+
+export function createBuiltIn(
+  type: ComponentType,
+  data: ScenarioData,
+  options: NodeOptions = {},
+): BuiltIn {
+  if (isDatabase(type)) return store(type, data.database)
+  if (type === 'object-storage') return store(type, data.storage)
+  if (type === 'cache') return store(type, {})
+  if (type === 'embedding-model') return embeddingModel(options)
+  if (type === 'vector-db') return vectorDatabase()
+  return languageModel(data, options)
 }

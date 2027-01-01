@@ -15,7 +15,7 @@ export function CodePanel() {
         <p className="text-muted">
           {editable.length
             ? 'Pick a component to edit its code.'
-            : 'Add an API gateway, CDN or app server to write code.'}
+            : 'Add an API gateway, CDN, app server, agent or tool to write code.'}
         </p>
         <div className="flex flex-wrap gap-2">
           {editable.map((other) => (
