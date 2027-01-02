@@ -24,7 +24,7 @@ export function Workspace() {
     const centre = screenToFlowPosition({ x: box.x + box.width / 2, y: box.y + box.height / 2 })
     const { project, add } = useDesignStore.getState()
     const preferred = { x: centre.x - NODE_WIDTH / 2, y: centre.y - NODE_HEIGHT / 2 }
-    add(type, freePosition(project, preferred), params, algorithm)
+    add(type, freePosition(project, preferred, type), params, algorithm)
   }
 
   return (

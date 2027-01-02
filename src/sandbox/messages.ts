@@ -33,6 +33,13 @@ const callSchema: z.ZodType<Call> = z.lazy(() =>
     via: z.string().optional(),
     blocked: z.boolean().optional(),
     tokens: z.number().min(0).optional(),
+    choice: z
+      .object({ tool: z.string().optional(), words: z.array(z.string()).max(1000) })
+      .optional(),
+    verdict: z.boolean().optional(),
+    approval: z.enum(['yes', 'no']).optional(),
+    after: z.boolean().optional(),
+    timedOut: z.boolean().optional(),
     charge: chargeSchema.optional(),
   }),
 )
@@ -51,6 +58,8 @@ const oneRunSchema = z.object({
 })
 
 const runSchema = oneRunSchema.extend({
+  /** What it came to once a person had answered. */
+  later: responseSchema.optional(),
   /** Those sent at the same moment. */
   others: z.array(oneRunSchema).max(100).optional(),
   /** What stream readers did before it. */
@@ -82,6 +91,8 @@ const visitSchema: z.ZodType<Visit> = z.lazy(() =>
     keyed: z.boolean().optional(),
     error: z.boolean().optional(),
     repeat: z.boolean().optional(),
+    after: z.boolean().optional(),
+    timedOut: z.boolean().optional(),
     work: z
       .array(
         z.object({
@@ -111,7 +122,8 @@ const variantSchema = z.object({
         z.object({
           kind: z.literal('chance'),
           component: z.string(),
-          what: z.enum(['declined', 'lost']),
+          what: z.enum(['declined', 'lost', 'fails']),
+          often: z.number().min(0).max(1).optional(),
           happened: z.boolean(),
         }),
       ]),

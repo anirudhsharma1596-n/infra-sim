@@ -8,6 +8,7 @@ import { CodeEditor } from '../editor/CodeEditor.tsx'
 import { LanguageSelect } from '../LanguageSelect.tsx'
 import { button } from '../buttons.ts'
 import { AlgorithmCode } from './AlgorithmCode.tsx'
+import { LoopCode } from './LoopCode.tsx'
 
 export function CodePanel() {
   const nodes = useDesignStore((state) => state.project.nodes)
@@ -49,6 +50,21 @@ export function CodePanel() {
   }
 
   if (node.algorithm) return <AlgorithmCode id={node.id} algorithm={node.algorithm} />
+
+  if (node.type === 'agent-loop') {
+    return (
+      <div className="flex h-full flex-col">
+        <div className="flex flex-wrap items-center gap-2 border-b border-line px-3 py-1 text-xs text-muted">
+          <p className="min-w-0 flex-1">
+            <strong className="text-ink">{node.id}</strong> · Written from its boxes and settings,
+            so it is read only. To write a loop of your own, use an Agent box.
+          </p>
+          {select}
+        </div>
+        <LoopCode id={node.id} language={language} />
+      </div>
+    )
+  }
 
   const copyFromLab = async () => {
     const code = await labCode('cache-eviction', language)

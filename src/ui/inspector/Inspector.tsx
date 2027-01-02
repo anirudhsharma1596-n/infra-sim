@@ -22,8 +22,10 @@ import { useLoadTick } from '../useLoadTick.ts'
 import { pythonMessage } from '../codeNames.ts'
 import { Algorithm } from './Algorithm.tsx'
 import { LiveActions } from './LiveActions.tsx'
+import { InLoop, Loop } from './Loop.tsx'
 import { Settings } from './Settings.tsx'
 import { Stars } from './Stars.tsx'
+import { AgentNaming, Tool } from './Tool.tsx'
 
 const heading = 'text-xs font-semibold tracking-wide text-muted uppercase'
 
@@ -87,7 +89,8 @@ export function Inspector() {
       </div>
       {/* One scrolling area for each, so one tab doesn't keep another's place. */}
       <div
-        key={shown === 'box' ? node!.id : shown}
+        // By its place in the list, which stays when a box's id is changed.
+        key={shown === 'box' ? nodes.indexOf(node!) : shown}
         className="relative flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-3"
       >
         <Review at="details" />
@@ -180,7 +183,14 @@ function NodeDetails({ node }: { node: ProjectNode }) {
   const { calls, help, name, messages, runtime } = components[node.type]
   // Every database holds the same records.
   const note = scenarioOf(project).notes[isDatabase(node.type) ? 'database' : node.type]
-  const canCall = calls === 'any' || calls.length > 0
+  // A loop's steps are listed as steps, not as connections.
+  const loop = node.type === 'agent-loop'
+  /** These are named in their own section, with their id. */
+  const agent = loop || node.type === 'agent'
+  const loops = new Set(
+    project.nodes.flatMap((other) => (other.type === 'agent-loop' ? [other.id] : [])),
+  )
+  const canCall = !loop && (calls === 'any' || calls.length > 0)
   const connects = runtime !== 'setting'
   const others = project.nodes.filter(
     (other) =>
@@ -192,11 +202,17 @@ function NodeDetails({ node }: { node: ProjectNode }) {
       <div>
         <h2 className="text-base font-semibold">{displayName(node)}</h2>
         {node.type !== 'users' && <p className="text-muted">{name[project.provider]}</p>}
-        <p className="text-muted">
-          Id in code: <code className="text-ink">{node.id}</code>
-        </p>
+        {node.type !== 'tool' && !agent && (
+          <p className="text-muted">
+            Id in code: <code className="text-ink">{node.id}</code>
+          </p>
+        )}
       </div>
       <p>{help}</p>
+      <InLoop node={node} />
+      {loop && <Loop node={node} />}
+      {agent && <AgentNaming node={node} />}
+      {node.type === 'tool' && <Tool node={node} />}
       {node.algorithm && <Algorithm id={node.id} algorithm={node.algorithm} />}
 
       {(runtime === 'user-code' || node.algorithm || hasOwnPolicy(node)) && (
@@ -206,7 +222,7 @@ function NodeDetails({ node }: { node: ProjectNode }) {
           onClick={() => useDockStore.getState().openCode(node.id)}
         >
           <IconCode size={16} aria-hidden="true" className="text-tab-code" />
-          {node.algorithm ? 'See its code' : 'Edit its code'}
+          {node.algorithm || loop ? 'See its code' : 'Edit its code'}
         </button>
       )}
       <LoadNumbers node={node} />
@@ -225,7 +241,7 @@ function NodeDetails({ node }: { node: ProjectNode }) {
         </section>
       )}
 
-      {connects && (
+      {connects && !loop && (
         <Connections
           title="Calls"
           empty={canCall ? 'Nothing yet.' : 'It only answers requests.'}
@@ -266,7 +282,7 @@ function NodeDetails({ node }: { node: ProjectNode }) {
         <Connections
           title="Called by"
           empty="Nothing yet."
-          edges={project.edges.filter((edge) => edge.to === node.id)}
+          edges={project.edges.filter((edge) => edge.to === node.id && !loops.has(edge.from))}
           end="from"
         />
       )}

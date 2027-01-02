@@ -28,7 +28,16 @@ export const fixedSettings: Partial<Record<ComponentType, string[]>> = {
   'app-server': ['perInstance'],
   websocket: ['connections', 'rateLimit'],
   payment: ['answerMs', 'declinePct', 'errorPct', 'lostPct', 'rateLimit'],
-  'ai-model': ['requestsPerMinute', 'toolCalls', 'latencyMs', 'tokensIn', 'tokensOut'],
+  'ai-model': [
+    'requestsPerMinute',
+    'toolCalls',
+    'rejects',
+    'failsFirst',
+    'failPct',
+    'latencyMs',
+    'tokensIn',
+    'tokensOut',
+  ],
   'embedding-model': ['requestsPerMinute', 'latencyMs', 'tokens'],
   database: ['itemKb', 'storedGb'],
   postgres: ['storedGb'],
@@ -37,6 +46,8 @@ export const fixedSettings: Partial<Record<ComponentType, string[]>> = {
   'object-storage': ['storedGb'],
   'vector-db': ['vectors'],
   algorithm: ['items'],
+  tool: ['workMs', 'failsFirst', 'failPct'],
+  agent: ['failsFirst', 'failPct'],
 }
 
 /** The design as it is judged: the challenge's traffic, and nothing broken. */

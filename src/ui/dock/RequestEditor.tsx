@@ -4,7 +4,12 @@ import { useReactFlow } from '@xyflow/react'
 import { useState } from 'react'
 import { displayName } from '../../engine/design.ts'
 import { MAX_REQUESTS, REQUEST_NAME, type ProjectRequest } from '../../engine/project.ts'
+import { approvalExample } from '../../scenarios/blank/approvalExample.ts'
 import { exampleProject } from '../../scenarios/blank/example.ts'
+import { criticExample } from '../../scenarios/blank/criticExample.ts'
+import { dynamicExample } from '../../scenarios/blank/dynamicExample.ts'
+import { loopExample } from '../../scenarios/blank/loopExample.ts'
+import { supervisorExample } from '../../scenarios/blank/supervisorExample.ts'
 import { parseBody, parseRecords } from '../../scenarios/blank/index.ts'
 import { useDesignStore } from '../../store/designStore.ts'
 import { FIT } from '../canvas/fit.ts'
@@ -28,6 +33,40 @@ function shares(names: string[], mix: Record<string, number>): Record<string, nu
     names.map((name) => [name, total ? (mix[name] ?? 0) / total : 1 / names.length]),
   )
 }
+
+/** Worked designs that can be put on the canvas. */
+const examples = [
+  {
+    label: 'Load example',
+    title: 'Puts an agent that answers questions about orders on the canvas.',
+    project: exampleProject,
+  },
+  {
+    label: 'Load loop example',
+    title: 'Puts an Agent Loop that writes up an order in three steps on the canvas.',
+    project: loopExample,
+  },
+  {
+    label: 'Load dynamic example',
+    title: 'Puts an Agent Loop on the canvas whose model picks what to run.',
+    project: dynamicExample,
+  },
+  {
+    label: 'Load supervisor example',
+    title: 'Puts a supervisor loop on the canvas, with a loop for each of two teams.',
+    project: supervisorExample,
+  },
+  {
+    label: 'Load critic example',
+    title: 'Puts an Agent Loop on the canvas that repeats until a second LLM passes its reply.',
+    project: criticExample,
+  },
+  {
+    label: 'Load approval example',
+    title: 'Puts an Agent Loop on the canvas with a step that fails once and one a person must allow.',
+    project: approvalExample,
+  },
+]
 
 export function RequestEditor() {
   const project = useDesignStore((state) => state.project)
@@ -93,19 +132,22 @@ export function RequestEditor() {
         >
           Add request
         </button>
-        <button
-          type="button"
-          className={button}
-          title="Puts an agent that answers questions about orders on the canvas. Undo brings yours back."
-          onClick={() => {
-            // The example has both, so the language stays as it was.
-            const { language } = useDesignStore.getState().project
-            replace({ ...exampleProject(), ...(language && { language }) })
-            requestAnimationFrame(() => void fitView(FIT))
-          }}
-        >
-          Load example
-        </button>
+        {examples.map(({ label, title, project }) => (
+          <button
+            key={label}
+            type="button"
+            className={button}
+            title={`${title} Undo brings yours back.`}
+            onClick={() => {
+              // Both have either language, so it stays as it was.
+              const { language } = useDesignStore.getState().project
+              replace({ ...project(), ...(language && { language }) })
+              requestAnimationFrame(() => void fitView(FIT))
+            }}
+          >
+            {label}
+          </button>
+        ))}
       </div>
 
       <ul className="flex flex-col gap-2">

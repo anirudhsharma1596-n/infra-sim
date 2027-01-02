@@ -13,16 +13,38 @@ export type CanvasNode = Node<
     provider: Provider
     load?: NodeTick
     tag?: string
+    /** A box in an Agent Loop: when it runs there. `open` where a model picks it. */
+    badge?: { text: string; open?: boolean }
+    /** An Agent Loop: how many boxes it holds, how it runs them, and what stops it. */
+    steps?: number
+    how?: string
+    problem?: string | null
+    /** What an Agent Loop does about this step failing, or asks first. */
+    rules?: string
   },
-  'component'
+  'component' | 'loop'
 >
+
+/** A box's place in an Agent Loop, shown to its left. */
+export function Badge({ text, open }: { text: string; open?: boolean }) {
+  return (
+    <span
+      aria-hidden="true"
+      className={`absolute top-1/2 -left-8 flex size-6 -translate-y-1/2 items-center justify-center rounded-full border border-ink bg-surface text-xs font-semibold ${
+        open ? 'border-dashed' : ''
+      }`}
+    >
+      {text}
+    </span>
+  )
+}
 
 export const ComponentNode = memo(function ComponentNode({
   id,
   data,
   selected,
 }: NodeProps<CanvasNode>) {
-  const { componentType, title, provider, load, tag } = data
+  const { componentType, title, provider, load, tag, badge, rules } = data
   const level = load && loadLevel(load, componentType)
   // The virtual network handles no requests, so nothing connects to it.
   const setting = components[componentType].runtime === 'setting'
@@ -37,6 +59,7 @@ export const ComponentNode = memo(function ComponentNode({
       } ${level && selected ? 'ring-1 ring-ink' : ''}`}
     >
       {!setting && <Handle type="target" position={Position.Left} />}
+      {badge && <Badge {...badge} />}
       {tag && (
         <span className="absolute -top-2 left-2 rounded border border-line bg-surface px-1 text-[10px] whitespace-nowrap text-muted">
           {tag}
@@ -62,6 +85,11 @@ export const ComponentNode = memo(function ComponentNode({
           className={`absolute -bottom-2 left-2 rounded border border-line bg-surface px-1 text-[10px] font-semibold whitespace-nowrap ${level.text}`}
         >
           {level.label}
+        </span>
+      )}
+      {!level && rules && (
+        <span className="absolute -bottom-2 left-2 rounded border border-line bg-surface px-1 text-[10px] whitespace-nowrap text-muted">
+          {rules}
         </span>
       )}
       {!setting && <Handle type="source" position={Position.Right} />}

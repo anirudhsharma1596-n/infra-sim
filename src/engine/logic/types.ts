@@ -36,6 +36,16 @@ export interface Call {
   memory: { key: string; hit: boolean }[]
   /** About how many tokens a chat sent to a model. */
   tokens?: number
+  /** Which tool a model picked by its words, if it picked any, and the words. */
+  choice?: { tool?: string; words: string[] }
+  /** Whether a check passed what it was given. */
+  verdict?: boolean
+  /** A person was asked before this ran, and this is what they said. */
+  approval?: 'yes' | 'no'
+  /** Done after the user already had their answer, as a person was being asked. */
+  after?: boolean
+  /** Stopped at its function's time limit. */
+  timedOut?: boolean
   /** Turned away by a full component. Only in load profiles. */
   rejected?: boolean
   /** The same thing asked again, after a no or a failure. */
@@ -72,8 +82,11 @@ export interface Control {
    * one answer serves every such call in the request.
    */
   rejects: (component: string, side: Side, key?: string, once?: boolean) => boolean
-  /** True declines a card, or loses the answer to a charge. */
-  happens: (component: string, what: 'declined' | 'lost') => boolean
+  /**
+   * True declines a card, loses the answer to a charge, or makes a call fail,
+   * which happens `often` of the time.
+   */
+  happens: (component: string, what: 'declined' | 'lost' | 'fails', often?: number) => boolean
   /** A lookup in a Cache or in memory. Undefined is a miss. */
   lookup: (holder: string, key: string, inMemory: boolean) => { value: unknown } | undefined
   wrote: (
@@ -150,6 +163,8 @@ export interface RequestRun {
   caughtUp?: Call[]
   /** What was sent down open connections while this request was dealt with. */
   pushed?: Push[]
+  /** What it came to once a person had answered, after the user was told to wait. */
+  later?: SimResponse
 }
 
 /** One try at sending something to a user. */
@@ -199,14 +214,30 @@ export interface Scenario {
 export interface NodeOptions {
   /** How many tools the scripted model asks for before it answers. */
   toolCalls?: number
+  /** How many tries the scripted model says no to, when it is a check. */
+  rejects?: number
+  /** What the model is told about the tools that have a name or a description. */
+  tools?: Record<string, { name?: string; description?: string }>
+  /** What a tool's work takes, on top of its code. */
+  workMs?: number
+  /** A function is stopped after this long. */
+  timeoutMs?: number
+  /** How many calls to it fail in each request, before one works. */
+  failsFirst?: number
+  /** Asked of a person before an Agent Loop runs it, and what they answer. */
+  approval?: 'yes' | 'no'
   /** The length of an embedding. */
   dimensions?: number
   /** How many partitions a stream has. */
   partitions?: number
   /** A DSA component keeps its data between calls. */
   keeps?: boolean
-  /** How often a payment provider fails, declines a card or loses an answer, 0–1. */
+  /**
+   * How often a call fails, 0–1: to a payment provider, or to a tool, an agent
+   * or an LLM set to fail.
+   */
   failShare?: number
+  /** How often a payment provider declines a card or loses an answer, 0–1. */
   declineShare?: number
   lostShare?: number
 }

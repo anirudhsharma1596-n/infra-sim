@@ -5,6 +5,7 @@ import { isDatabase, type ComponentType } from '../../catalog/types.ts'
 import { hash } from '../hash.ts'
 import { same } from './same.ts'
 import { chatAnswer } from './chat.ts'
+import { pickTools } from './pickTool.ts'
 import type { NodeOptions, ScenarioData, SimResponse } from './types.ts'
 
 export type BuiltIn = (message: unknown, now: number) => SimResponse
@@ -17,6 +18,7 @@ interface Message {
   history?: unknown
   messages?: unknown
   tools?: unknown
+  round?: unknown
   text?: unknown
   to?: unknown
   vector?: unknown
@@ -145,19 +147,56 @@ export function tokensOf(messages: unknown[]): number {
   return Math.ceil(characters / assumed.charsPerToken.value)
 }
 
-/** A model that follows a script: no real model is ever asked. */
-function languageModel(data: ScenarioData, { toolCalls = 1 }: NodeOptions): BuiltIn {
+/**
+ * A model that follows a script: no real model is ever asked. Tools with a
+ * description are picked by the words the question shares with them; without
+ * one, they are asked for in turn, as many times as the setting says.
+ */
+function languageModel(data: ScenarioData, options: NodeOptions): BuiltIn {
+  const { toolCalls = 1, rejects = 1, tools: known } = options
   return (message) => {
-    const { op, history, messages, tools } = (message ?? {}) as Message
+    const { op, history, messages, tools, round } = (message ?? {}) as Message
     if (op === 'recommend' && Array.isArray(history)) return ok(data.recommendations)
+    // As a check it can't really judge: it says no to the first tries, then yes.
+    if (op === 'judge') {
+      const tried = typeof round === 'number' ? round : 1
+      if (tried > rejects) return ok({ pass: true })
+      return ok({ pass: false, because: `Not good enough yet (scripted: no ${tried} of ${rejects})` })
+    }
     if (op !== 'chat' || !Array.isArray(messages)) return usage('ai-model')
 
     const said = messages as { role?: unknown; content?: unknown }[]
-    const done = said.filter((item) => item?.role === 'tool').length
-    const offered = Array.isArray(tools) ? tools.filter((item) => typeof item === 'string') : []
-    if (offered.length === 0 || done >= toolCalls) return ok({ answer: chatAnswer(said) })
-    const question = said.findLast((item) => item?.role === 'user')?.content
-    return ok({ tool: offered[done % offered.length], input: question ?? null })
+    // It says which tools it couldn't use, as a real one would be likely to.
+    const missed = said.flatMap((item) => {
+      const failed = (item?.content as { failed?: unknown } | null)?.failed
+      return item?.role === 'tool' && typeof failed === 'string' ? [failed] : []
+    })
+    const sorry = missed.length ? `I couldn’t use ${[...new Set(missed)].join(' or ')}. ` : ''
+    const answer = { answer: sorry + chatAnswer(said) }
+    const offered = Array.isArray(tools)
+      ? tools.filter((item): item is string => typeof item === 'string')
+      : []
+    if (offered.length === 0 || toolCalls === 0) return ok(answer)
+
+    const asking = said.findLastIndex((item) => item?.role === 'user')
+    const question = said[asking]?.content
+    const input = question ?? null
+    const results = (of: typeof said) => of.filter((item) => item?.role === 'tool').length
+
+    if (!offered.some((id) => known?.[id]?.description)) {
+      const done = results(said)
+      return ok(done >= toolCalls ? answer : { tool: offered[done % offered.length], input })
+    }
+
+    const text = typeof question === 'string' ? question : JSON.stringify(input)
+    const picks = pickTools(
+      text,
+      [...new Set(offered)].map((id) => ({ id, ...known?.[id] })),
+    )
+    const pick = picks[results(said.slice(asking + 1))]
+    if (pick) return ok({ tool: pick.id, input, matched: pick.words })
+    // When no tool matches at all, say so: a tool the learner expected wasn't used.
+    return ok(picks.length ? answer : { ...answer, matched: [] })
   }
 }
 

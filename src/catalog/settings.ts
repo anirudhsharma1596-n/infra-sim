@@ -114,6 +114,93 @@ const onLambda = (timeoutS: number): ParamDef[] => [
   },
 ]
 
+/** Ways to make a step of an Agent Loop fail, to see what the loop does. */
+const failing: ParamDef[] = [
+  {
+    ...count('failsFirst', 'Times it fails first', 0, 0, 5),
+    help: 'In each request, this many calls to it fail before one works. A script, so it happens every time.',
+  },
+  {
+    ...count('failPct', 'Calls that fail (%)', 0, 0, 100),
+    help: 'By chance, which matters in load tests. The same design fails the same way each run.',
+  },
+]
+
+/** The settings a loop's own panel shows, above its steps. */
+export const loopChoices: readonly string[] = ['mode', 'maxTurns', 'maxRounds']
+
+/** An Agent Loop: who picks the next step, and the function it runs on. */
+const loopSettings: ParamDef[] = [
+  {
+    key: 'mode',
+    label: 'Who picks the next step',
+    kind: 'choice',
+    default: 'sequential',
+    options: [
+      {
+        value: 'sequential',
+        label: 'Your numbers',
+        help: 'The same boxes in the same order, every time.',
+      },
+      {
+        value: 'dynamic',
+        label: 'The model',
+        help: 'Its LLM picks a box, sees what came back and picks again, until it answers.',
+      },
+    ],
+  },
+  {
+    ...count('maxTurns', 'Most turns', 5, 1, 50),
+    help: 'How many times the model may be asked. With no answer by then, the request fails.',
+    when: (values) => values.mode === 'dynamic',
+  },
+  {
+    ...count('maxRounds', 'Most rounds', 3, 1, 10),
+    help: 'How many times the loop may run for its check to pass. With no pass by then, the request fails.',
+  },
+  ...onLambda(30),
+]
+
+/** A tool: what kind it is, how long its work takes, and the function it runs on. */
+const toolSettings: ParamDef[] = [
+  {
+    key: 'kind',
+    label: 'Kind',
+    kind: 'choice',
+    default: 'function',
+    options: [
+      {
+        value: 'function',
+        label: 'Function',
+        help: 'Your own code. Calling an API or an SDK happens inside it.',
+      },
+      {
+        value: 'mcp',
+        label: 'MCP server',
+        help: 'A tool offered by a separate server. Here it still runs as the code in this box.',
+      },
+      {
+        value: 'agent',
+        label: 'Another agent',
+        help: 'An agent used as a tool. Here it still runs as the code in this box.',
+      },
+    ],
+  },
+  {
+    key: 'workMs',
+    label: 'Time the work takes',
+    unit: 'ms',
+    kind: 'number',
+    default: 0,
+    min: 0,
+    max: lambda.maxTimeoutS.value * 1000,
+    integer: true,
+    help: 'Added to your code’s own time on every call, such as making a PDF or waiting for an API.',
+  },
+  ...failing,
+  ...onLambda(10),
+]
+
 export const settings: Record<ComponentType, ParamDef[]> = {
   users: [],
   algorithm: [
@@ -573,8 +660,19 @@ export const settings: Record<ComponentType, ParamDef[]> = {
       min: 0,
       max: 10,
       integer: true,
-      help: 'The model is scripted. Given a chat with tools, it asks for them this many times, then answers. Add each result to the messages with role "tool".',
+      help: 'The model is scripted. It asks for tools with no description in turn, this many times, then answers. Tools with a description are picked by their words, once each; 0 means never. Add each result to the messages with role "tool".',
     },
+    {
+      key: 'rejects',
+      label: 'Times it says no, as a check',
+      kind: 'number',
+      default: 1,
+      min: 0,
+      max: 10,
+      integer: true,
+      help: 'Only for an LLM that is the check of an Agent Loop. The model is scripted and can’t really judge: it says no to this many tries, then yes.',
+    },
+    ...failing,
     {
       key: 'latencyMs',
       label: 'Time to answer',
@@ -647,8 +745,9 @@ export const settings: Record<ComponentType, ParamDef[]> = {
       help: 'Takes over when the primary fails. Costs about twice as much for the primary.',
     },
   ],
-  agent: onLambda(30),
-  tool: onLambda(10),
+  agent: [...failing, ...onLambda(30)],
+  'agent-loop': loopSettings,
+  tool: toolSettings,
   queue: [
     {
       ...count('concurrency', 'Messages handled at once', 10, 1, 10_000),

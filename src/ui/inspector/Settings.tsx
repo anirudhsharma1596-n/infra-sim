@@ -1,5 +1,11 @@
 import { assumed } from '../../catalog/facts/aws.ts'
-import { settings, valuesOf, type ParamDef, type Values } from '../../catalog/settings.ts'
+import {
+  loopChoices,
+  settings,
+  valuesOf,
+  type ParamDef,
+  type Values,
+} from '../../catalog/settings.ts'
 import { setupOf } from '../../catalog/setup.ts'
 import type { ProjectNode } from '../../engine/project.ts'
 import { scenarioOf } from '../../scenarios/index.ts'
@@ -27,8 +33,17 @@ export function Settings({ node }: { node: ProjectNode }) {
   const { numbers, warnings } = setupOf(project, node)
   // Where tokens are counted from the code, the setting for them does nothing.
   const counted = node.type === 'ai-model' && scenarioOf(project).load.countsTokens
+  // A loop's own panel has these, above its steps.
+  const above: readonly string[] = node.type === 'agent-loop' ? loopChoices : []
   const shown = settings[node.type].filter(
-    (param) => !(counted && param.key === 'tokensIn') && (param.when?.(values) ?? true),
+    (param) =>
+      !(counted && param.key === 'tokensIn') &&
+      // Only a model that checks a loop's answer says no to it.
+      !(param.key === 'rejects' && !node.critic) &&
+      // A model is only made to fail to see what an Agent Loop does about it.
+      !(node.type === 'ai-model' && !node.loop && param.key.startsWith('fail')) &&
+      !above.includes(param.key) &&
+      (param.when?.(values) ?? true),
   )
 
   return (
@@ -80,7 +95,7 @@ async function takeLabCode(id: string) {
   if (node && node[field] === undefined) setCode(id, code)
 }
 
-function Setting({ id, param, values }: { id: string; param: ParamDef; values: Values }) {
+export function Setting({ id, param, values }: { id: string; param: ParamDef; values: Values }) {
   function set(value: unknown) {
     useDesignStore.getState().setParam(id, param.key, value)
     if (param.key === 'eviction' && value === 'own') void takeLabCode(id)

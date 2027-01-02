@@ -157,7 +157,7 @@ test('requests you write are sent, checked and kept', async ({ page }) => {
 
 test('undo brings your own canvas back after loading the example', async ({ page }) => {
   await open(page, 'Blank canvas')
-  await page.getByRole('button', { name: 'Add Agent' }).click()
+  await page.getByRole('button', { name: 'Add Agent', exact: true }).click()
   await tab(page, 'Requests')
   await requests(page).getByRole('listitem').first().getByLabel('Path').fill('/mine')
   await requests(page).getByRole('button', { name: 'Load example' }).click()

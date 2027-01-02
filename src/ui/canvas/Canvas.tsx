@@ -18,6 +18,19 @@ import { networkOf } from '../../catalog/setup.ts'
 import { componentTypes, type ComponentType } from '../../catalog/types.ts'
 import { useComponentStore } from '../../dsa/store/componentStore.ts'
 import { displayName, isPush, NODE_HEIGHT, NODE_WIDTH } from '../../engine/design.ts'
+import {
+  ancestorsOf,
+  criticOf,
+  decidingProblem,
+  emptyProblem,
+  handoffsOf,
+  loopSize,
+  maxRoundsOf,
+  maxTurnsOf,
+  picksOf,
+  rulesOf,
+  planOf,
+} from '../../engine/loop.ts'
 import type { ProjectNode } from '../../engine/project.ts'
 import { edgeId, useDesignStore } from '../../store/designStore.ts'
 import { useDockStore } from '../../store/dockStore.ts'
@@ -26,6 +39,7 @@ import { usePanelStore } from '../../store/panelStore.ts'
 import { useLoadTick } from '../useLoadTick.ts'
 import { ComponentNode, type CanvasNode } from './ComponentNode.tsx'
 import { FIT } from './fit.ts'
+import { LoopNode } from './LoopNode.tsx'
 import { PushEdge } from './PushEdge.tsx'
 import { DRAG_TYPE } from './dragType.ts'
 import { typesOf } from '../nav/sections.ts'
@@ -35,7 +49,43 @@ interface Size {
   height: number
 }
 
-const nodeTypes = { component: ComponentNode }
+const nodeTypes = { component: ComponentNode, loop: LoopNode }
+
+/** What a box in a loop wears: its number, or how a model comes to it. */
+function badgeFor(node: ProjectNode, loop: ProjectNode | undefined, handsOver: boolean) {
+  if (!loop) return undefined
+  if (node.critic) {
+    return { badge: { text: '✓' }, said: `checks the answer of ${loop.id}` }
+  }
+  const number = picksOf(loop) ? node.first : node.step
+  if (number !== undefined) {
+    return { badge: { text: String(number) }, said: `step ${number} of ${loop.id}` }
+  }
+  if (node.type === 'ai-model') {
+    return { badge: { text: '★' }, said: `picks the steps of ${loop.id}` }
+  }
+  return handsOver
+    ? { badge: { text: '⇒', open: true }, said: `handed the user by the model of ${loop.id}` }
+    : { badge: { text: '?', open: true }, said: `picked by the model of ${loop.id}` }
+}
+
+/** What an Agent Loop says about itself. */
+function loopData(node: ProjectNode, nodes: ProjectNode[]) {
+  const held = nodes.filter((other) => other.loop === node.id).length
+  const turns = maxTurnsOf(node)
+  const how = picksOf(node)
+    ? `model picks, ${turns} ${turns === 1 ? 'turn' : 'turns'}`
+    : 'in order'
+  const rounds = maxRoundsOf(node)
+  return {
+    steps: held,
+    how: criticOf(nodes, node.id)
+      ? `${how}, up to ${rounds} ${rounds === 1 ? 'round' : 'rounds'}`
+      : how,
+    problem:
+      held > 0 ? (emptyProblem(nodes, node.id) ?? decidingProblem(planOf(nodes, node.id))) : null,
+  }
+}
 const edgeTypes = { push: PushEdge }
 
 const isComponentType = (value: string): value is ComponentType =>
@@ -67,7 +117,7 @@ function tagFor(node: ProjectNode, network: ReturnType<typeof networkOf>): strin
     parts = [`${values.nodes} nodes`, vpc]
   } else if (node.type === 'vector-db') {
     parts = [replicaTag(values.replicas), values.standby ? 'standby' : null, vpc]
-  } else if (node.type === 'agent' || node.type === 'tool') {
+  } else if (node.type === 'agent' || node.type === 'agent-loop' || node.type === 'tool') {
     parts = [`${values.memoryMb} MB`]
   } else if (node.type === 'queue') {
     parts = [`${values.concurrency} at once`]
@@ -138,29 +188,57 @@ export function Canvas() {
 
   const nodes = useMemo<CanvasNode[]>(() => {
     const network = networkOf(project)
-    return project.nodes.map((node) => ({
-      id: node.id,
-      type: 'component',
-      position: { x: node.x, y: node.y },
-      data: {
-        componentType: node.type,
-        title: displayName(node),
-        provider: project.provider,
-        load: tick?.nodes[node.id],
-        tag: project.provider === 'aws' ? tagFor(node, network) : undefined,
-      },
-      width: NODE_WIDTH,
-      height: NODE_HEIGHT,
-      measured: sizes[node.id],
-      selected: selectedNodes.includes(node.id),
-      deletable: node.type !== 'users',
-      ariaLabel: `${displayName(node)}, id ${node.id}`,
-    }))
+    const handoffs = handoffsOf(project.nodes)
+    return project.nodes.map((node) => {
+      const loop = node.type === 'agent-loop'
+      const size = loop
+        ? loopSize(project.nodes, node.id)
+        : { width: NODE_WIDTH, height: NODE_HEIGHT }
+      const inside = badgeFor(
+        node,
+        project.nodes.find((other) => other.id === node.loop),
+        handoffs.has(node.id),
+      )
+      const when = inside ? `, ${inside.said}` : ''
+      return {
+        id: node.id,
+        type: loop ? 'loop' : 'component',
+        position: { x: node.x, y: node.y },
+        // Under its steps and over the loop around it, also when it is selected,
+        // which raises a box by 1000.
+        ...(loop && {
+          zIndex:
+            -2000 +
+            ancestorsOf(project.nodes, node.id).length -
+            (selectedNodes.includes(node.id) ? 1000 : 0),
+        }),
+        data: {
+          componentType: node.type,
+          title: displayName(node),
+          provider: project.provider,
+          load: tick?.nodes[node.id],
+          tag: project.provider === 'aws' ? tagFor(node, network) : undefined,
+          ...(inside && { badge: inside.badge }),
+          ...(inside && rulesOf(node).length > 0 && { rules: rulesOf(node).join(' · ') }),
+          ...(loop && loopData(node, project.nodes)),
+        },
+        ...size,
+        measured: sizes[node.id],
+        selected: selectedNodes.includes(node.id),
+        deletable: node.type !== 'users',
+        ariaLabel: `${displayName(node)}, id ${node.id}${when}`,
+      }
+    })
   }, [project, selectedNodes, sizes, tick])
 
-  const edges = useMemo<Edge[]>(
-    () =>
-      project.edges.map((edge) => ({
+  const edges = useMemo<Edge[]>(() => {
+    // A loop's steps are inside it, which says what an arrow would.
+    const loops = new Set(
+      project.nodes.flatMap((node) => (node.type === 'agent-loop' ? [node.id] : [])),
+    )
+    return project.edges
+      .filter((edge) => !loops.has(edge.from))
+      .map((edge) => ({
         id: edgeId(edge),
         source: edge.from,
         target: edge.to,
@@ -171,9 +249,8 @@ export function Canvas() {
         animated: (tick?.nodes[edge.to]?.arrivals ?? 0) > 0,
         markerEnd: { type: MarkerType.ArrowClosed, width: 20, height: 20, color: 'var(--muted)' },
         ariaLabel: `${edge.from} calls ${edge.to}`,
-      })),
-    [project, selectedEdges, tick],
-  )
+      }))
+  }, [project, selectedEdges, tick])
 
   // Removals are ignored here: onDelete reports them all at once, as one undo step.
   const onNodesChange = useCallback((changes: NodeChangeset<CanvasNode>) => {

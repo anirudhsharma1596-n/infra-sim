@@ -249,7 +249,9 @@ function shares(
         const rejected = rejects.get(keyOf(decision.component, decision.side, part)) ?? 0
         share *= decision.ok ? 1 - rejected : rejected
       } else if (decision.kind === 'chance') {
-        const often = chance(decision.component, decision.what)
+        const { component, what } = decision
+        // How often a box set to fail does so comes with the path.
+        const often = what === 'fails' ? (decision.often ?? 0) : chance(component, what)
         share *= decision.happened ? often : 1 - often
       } else {
         const hit = hits.get(decision.group) ?? 0
@@ -882,7 +884,7 @@ export function runLoad(input: LoadInput): LoadResult {
         while (index < timed.length - 1 && (pick -= timed[index]!.weight) >= 0) index++
         const { consumer, component } = timed[index]!.job
         const hop = hopMs + crossing(component, consumer.component)
-        ms += Math.min(2 * hop + journey(consumer, sampled, new Map()), VISIBILITY_MS)
+        ms += Math.min(2 * hop + whole(consumer, sampled), VISIBILITY_MS)
       }
       messageMs.set(queue, ms / TIMED_MESSAGES)
     }
@@ -1064,7 +1066,7 @@ export function runLoad(input: LoadInput): LoadResult {
           let pick = rng() * okShare
           let index = 0
           while (index < good.length - 1 && (pick -= good[index]!) >= 0) index++
-          const ms = journey(profile.variants[index]!.root, { waits, full, runs }, type.spent)
+          const [ms] = journey(profile.variants[index]!.root, { waits, full, runs }, type.spent)
           if (ms > timeoutMs) {
             late++
             continue
@@ -1129,7 +1131,16 @@ export function runLoad(input: LoadInput): LoadResult {
     return lanes[index]
   }
 
-  /** The time one sampled request takes. */
+  /** How long a sampled visit takes in all, also what is done after the answer. */
+  function whole(visit: Visit, queues: Parameters<typeof journey>[1]): number {
+    const [waited, after] = journey(visit, queues, new Map())
+    return waited + after
+  }
+
+  /**
+   * The time one sampled request takes: what is waited for, and what is done
+   * after the user has their answer, once a person has been asked.
+   */
   function journey(
     visit: Visit,
     queues: {
@@ -1138,8 +1149,8 @@ export function runLoad(input: LoadInput): LoadResult {
       runs: Map<string, { total: number; count: number }>
     },
     spent: Map<string, number>,
-  ): number {
-    if (visit.rejected) return 0
+  ): [waited: number, after: number] {
+    if (visit.rejected) return [0, 0]
     let ms = 0
     const model = models[visit.component]
     const state = states.get(visit.component)
@@ -1172,26 +1183,39 @@ export function runLoad(input: LoadInput): LoadResult {
       spent.set(visit.component, (spent.get(visit.component) ?? 0) + ms)
     }
     let below = 0
+    let after = 0
     for (const stage of visit.later || visit.push ? [] : visit.stages) {
       let longest = 0
+      let longestAfter = 0
       for (const child of stage) {
         const hop = hopTo(visit.component, child.component)
-        longest = Math.max(longest, 2 * hop + journey(child, queues, spent))
+        // Nobody is waiting for it, so it isn't why a request was slow.
+        const [waited, rest] = journey(child, queues, child.after ? new Map() : spent)
+        // Failing after the answer doesn't fail what the user asked.
+        const later = child.after ? 2 * hop + waited + rest : rest
+        if (!child.after) longest = Math.max(longest, 2 * hop + waited)
+        if (Number.isFinite(later)) longestAfter = Math.max(longestAfter, later)
       }
       below += longest
+      after += longestAfter
     }
     // A gateway that gives up loses the request, however long it then takes.
     if (model?.kind === 'pool' && model.timeoutMs !== undefined && below > model.timeoutMs) {
-      return Infinity
+      return [Infinity, 0]
     }
     if (model?.kind === 'function') {
+      // Waiting for a person isn't running: the run is saved and carried on.
+      const limit = model.timeoutMs
       const run = queues.runs.get(visit.component) ?? { total: 0, count: 0 }
-      run.total += Math.min(ms + below, model.timeoutMs)
+      const waited = visit.timedOut ? limit : Math.min(ms + below, limit)
+      run.total += waited + Math.min(after, limit)
       run.count += 1
       queues.runs.set(visit.component, run)
-      if (ms + below > model.timeoutMs) return Infinity
+      // Stopped at its limit on this path anyway, and the caller has seen to it.
+      if (visit.timedOut) return [limit, 0]
+      if (ms + below > limit) return [Infinity, 0]
     }
-    return ms + below
+    return [ms + below, after]
   }
 
   /** Extra delay, on average, when a call can cross zones. */

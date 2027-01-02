@@ -143,6 +143,16 @@ AI models are simulated with scripted answers: no API key, no cost, the same res
      **Done 2027-01-02.**
   4. A cost chart (steps against items), used in load runs. **Done 2027-01-02.** That finishes
      the plan: nothing further is agreed.
+- AI agents, planned with the user on 2027-01-02, one step at a time, built only when asked:
+  1. Named Tool boxes, picked by their descriptions. **Done 2027-01-02.**
+  2. An Agent Loop box holding boxes, sequential: numbers give the order, the same number runs
+     in parallel. **Done 2027-01-02.**
+  3. Dynamic loops: the model picks, with max turns. Numbered boxes run first. **Done
+     2027-01-02.**
+  4. Supervisor (a loop in a loop) and handoff. **Done 2027-01-02.**
+  5. A critic: "repeat until it passes". **Done 2027-01-02.**
+  6. Failures and human approval. **Done 2027-01-02.** That finishes the plan.
+  A "Trace" screen for one request comes later (the user's choice).
 - Code can be written in JavaScript or Python, everywhere code is written (2027-01-01). Java and
   Go were asked about and left out: Java would need a paid licence or a server.
 
@@ -535,6 +545,28 @@ AI models are simulated with scripted answers: no API key, no cost, the same res
 - Estimates: time for agent and tool code, embedding and search times, tokens per text, passage
   size, the 60% and 10× above, and the time to add a vector.
 
+## How Tool boxes work
+
+- A tool may have a name, a description and inputs (on the project's node). Code calls it by its
+  id. Naming it changes the id to match ("PDF generator" → `pdf-generator`) until the learner
+  types an id of their own (`setName` in `engine/design.ts`).
+- A new id is also written into arrows, failures and code, but in code only where it plainly
+  means the box: `send('id', …)`, `tools` lists and comparisons with `.tool`
+  (`engine/rename.ts`). Other strings, such as `role: 'tool'`, are left alone.
+- Undo and redo change the id back in the current code, so typed code is kept. Description and
+  inputs are typed, like code, so they aren't undo steps.
+- Once any tool offered has a description, the scripted LLM picks by words
+  (`engine/logic/pickTool.ts`): each tool sharing a word with the last question, in the order the
+  question says them, once each. "Tools it asks for" then only matters at 0. With no
+  description it asks in turn, as before. It matches words, not meaning. The Tests tab says what
+  it picked and why.
+- "Time the work takes" is added to the function's own time, in tests, load runs and the bill.
+  Stars fix it. "Kind" (function, MCP server, another agent) is only a label.
+- "All tool options" lists what OpenAI's Agents SDK offers (`catalog/toolOptions.ts`), marked
+  works, partly or not yet. Change a mark when the app starts doing it.
+- Not modelled: the model filling in inputs. Failing and approval are under "How failing steps
+  and approval work".
+
 ## How the chatbot problem works
 
 - `scenarios/chatbot` starts wired (Users, gateway, app server, LLM) with no database. The five
@@ -663,3 +695,80 @@ AI models are simulated with scripted answers: no API key, no cost, the same res
   stored per provider, and `Project` has `scenarioId`, `traffic.durationS` and `traffic.pattern`.
 - `deleteElements` removals are applied in `onDelete`, so one delete is one undo step.
 - Autosave skips drag frames. An unreadable save is copied aside before it is replaced.
+
+## How the Agent Loop works
+
+- `agent-loop` (idPrefix `loop`, menu AI Infra) runs the Tool, LLM, Agent and Agent Loop boxes
+  inside it (`engine/loop.ts`). Being inside is what counts: a box dragged or added onto the loop joins,
+  one dragged out leaves, and one that can't be a step is put back with a message
+  (`settleBoxes` in `engine/design.ts`). The loop grows downwards, pushing other boxes out of the
+  way, and takes its boxes along when moved.
+- A step has an arrow from the loop in `project.edges`, which is not drawn, so that `send`, load
+  runs, cost and the coach work as usual. Drawing an arrow from a loop is refused. A file without
+  those arrows gets them.
+- Its code is written from the boxes and settings, in JavaScript or Python (`loopCode`), and is
+  what runs: `codeFor` never reads code saved on the box. It shows, read only, on the Code tab.
+- The setting "Who picks the next step" is "Your numbers" (`sequential`) or "The model"
+  (`dynamic`). A box has `step`, its number in the first, and may have `first`, its number in
+  the second. Both are kept when the type is changed.
+- Your numbers: step 1 is given the request, each later step what the one before returned, and
+  steps with the same number run at once, their answers passed on as a list.
+- The model: boxes with a number run first, the same way. The one LLM without a number picks,
+  and the other Tools and Agents without one are what it picks from. A picked box is given the
+  request, and its answer goes back to the model. It stops at an answer, or fails with 500 after
+  "Most turns" (5, our choice). With no deciding LLM, or two, the request fails and says why.
+- A model is asked the request's `question`, with the step before as a system message. An answer
+  of 300 or more from a step stops the loop, with `{ failed, because }`.
+- The scripted model picks as it does for an Agent: by the words of tool descriptions, once each
+  (`logic/pickTool.ts`). With no descriptions it asks in turn, "Tools it asks for" times.
+- It is your code on Lambda, like an Agent: same price, settings and load model. A box is a step
+  once per loop, so asking the LLM twice takes two LLM boxes.
+- Loops go inside loops, to any depth: a supervisor is a loop whose model picks between other
+  loops. Each is a Lambda of its own, so the outer one pays while it waits. A loop can't go
+  inside itself or inside what it holds. A row with a loop in it is laid side by side.
+- Agents and loops have a name and a description, as tools do, and the model picks them by it
+  (`knownTools` in `logic/job.ts`). Naming a loop also changes the `loop` of the boxes in it.
+- Handoff (`handoff` on an Agent or Agent Loop node, ticked where a model picks it): that box's
+  answer is the loop's answer, and the model isn't asked again, so the rest of the question is
+  left undone. In a loop run by numbers, or on a numbered box, it does nothing.
+- One box of a loop may be its check (`critic` on the node: an LLM, Tool or Agent, not a loop).
+  It has no number and runs after the others. "No" runs the whole loop again, with the reason as
+  `req.feedback` (a model also gets it as a system message), up to "Most rounds" (3, our choice);
+  then it fails with 500. A handed-over answer isn't checked. A loop with only its check fails.
+- The check is sent `{ op: 'judge', question, answer, round }` and answers `{ pass }` or
+  `{ pass: false, because }`. The scripted LLM can't judge: it says no "Times it says no" tries
+  (1), then yes, and its tokens are counted. A Tool or Agent made the check starts with code that
+  says yes (`checkerCode`); code it already has is kept. Tests say how each check judged.
+- Every round is a run of all the boxes, so time and cost grow with each "no".
+- "Load loop example", "Load dynamic example", "Load supervisor example" and "Load critic
+  example" (`scenarios/blank`) are on the Requests tab.
+- Not built: a model asking for several boxes at once, a model filling in a box's inputs,
+  choosing what a step is given, and handing on the chat so far (a picked box is given the
+  request). A round that only redoes what was wrong, and a check that is a loop, are not built.
+  The 10 ms for the loop's own code is an estimate.
+
+## How failing steps and approval work
+
+- A Tool, an Agent or an LLM can be set to fail with 503: "Times it fails first" (per request,
+  a script) or "Calls that fail (%)" (by chance, seeded). An LLM shows them only in a loop.
+  Stars ignore both.
+- A function (Tool, Agent, Agent Loop) past its "Time limit" answers 504, also in test runs.
+  If its work alone is too long, its code doesn't run. A load run's own queues can still take a
+  call past the limit, which fails the request and isn't handled by the loop.
+- A step of a loop has `tries` (up to 5, on 500 or more and 429, with no waiting between),
+  `goOn` and `approval` (`'yes'` or `'no'`, what the person answers) on its node. They are
+  written into the loop's code, and go when the box leaves the loop. The check has only tries.
+- When a step still fails the loop stops. With `goOn`, a loop run by numbers hands on
+  `{ failed, because }` in place of its result, and a model that picks is told, and carries on.
+- A box a person must allow: the user is answered 202 `{ waitingForApproval }` once nothing
+  else is running, and the loop carries on after the answer (`RequestRun.later`). The engine
+  does this when a loop calls the box (`logic/run.ts`), so it works in loops inside loops. A no
+  is 403, and a model that picks is always told it and carries on. Trying the same call again
+  doesn't ask twice.
+- In load runs what runs after the answer (`Visit.after`) is done and paid for, but isn't part
+  of the user's latency, and its failing doesn't fail the request.
+- "Load approval example" (`scenarios/blank/approvalExample.ts`) is on the Requests tab.
+- Not modelled: how long the person takes, who is asked and how, saving the run while it
+  waits and what that costs, undoing what earlier steps did after a no, and waiting between
+  tries.
+

@@ -19,6 +19,7 @@ export const componentTypes = [
   'embedding-model',
   'vector-db',
   'agent',
+  'agent-loop',
   'tool',
   'queue',
   'notifications',
@@ -54,7 +55,8 @@ const databaseTypes: readonly ComponentType[] = ['database', 'postgres', 'mongod
 export const isDatabase = (type: ComponentType) => databaseTypes.includes(type)
 
 /** The components whose code runs on AWS Lambda. */
-export const isFunction = (type: ComponentType) => type === 'agent' || type === 'tool'
+export const isFunction = (type: ComponentType) =>
+  type === 'agent' || type === 'agent-loop' || type === 'tool'
 
 /** Database operations that change what is held. */
 const changes = ['put', 'add', 'addItem', 'removeItem', 'delete']

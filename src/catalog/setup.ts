@@ -250,16 +250,18 @@ function dimensionsOf(project: Project): number {
 
 /** Your code on Lambda, paid for by the request and by the time it runs. */
 const onLambda =
-  (type: 'agent' | 'tool'): Builder =>
+  (type: 'agent' | 'agent-loop' | 'tool'): Builder =>
   (values) => {
     const memory = values.memoryMb as number
     // More memory brings more of a CPU, and one thread can't use more than one.
     const speed = Math.min(1, memory / lambda.mbPerVcpu.value)
+    // What a tool's work takes, such as making a PDF, comes on top of its code.
+    const work = type === 'tool' ? (values.workMs as number) : 0
     return {
       model: {
         kind: 'function',
         concurrency: values.concurrency as number,
-        serviceMs: serviceMs[type].value / speed,
+        serviceMs: serviceMs[type].value / speed + work,
         spread: 0.5,
         timeoutMs: (values.timeoutS as number) * 1000,
       },
@@ -963,6 +965,7 @@ const builders: Record<ProjectNode['type'], Builder> = {
   },
 
   agent: onLambda('agent'),
+  'agent-loop': onLambda('agent-loop'),
   tool: onLambda('tool'),
 
   queue: (values) => ({
