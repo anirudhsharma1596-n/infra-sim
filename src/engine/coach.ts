@@ -63,6 +63,7 @@ const roomFor: Partial<Record<ComponentType, string>> = {
   'embedding-model': 'Raise its rate limit, or call it less.',
   'vector-db': 'A bigger instance or read replicas add room.',
   agent: 'Raise its concurrency, or make each run shorter.',
+  'agent-loop': 'Raise its concurrency, or make its steps shorter.',
   tool: 'Raise its concurrency, or make each run shorter.',
   stream: 'More or bigger brokers add room.',
   websocket: 'Send less, for example to fewer people, or ask AWS for a bigger quota.',

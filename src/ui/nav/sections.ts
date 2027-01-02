@@ -44,7 +44,7 @@ export const sections: Section[] = [
   {
     title: 'AI Infra',
     group: 'ai',
-    components: ['agent', 'ai-model', 'embedding-model', 'vector-db', 'tool'],
+    components: ['agent', 'agent-loop', 'ai-model', 'embedding-model', 'vector-db', 'tool'],
   },
   // One line for each canvas saved from the DSA screen. Their icon has the
   // colour a Code block has there.

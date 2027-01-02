@@ -27,7 +27,7 @@ const MAX_CHOICES = 16
 type Choice = { flipped: boolean } & (
   | { kind: 'call'; component: string; side: Side; key?: string; once?: boolean }
   | { kind: 'lookup'; store: string; holder: string; inMemory: boolean; key: string }
-  | { kind: 'chance'; component: string; what: 'declined' | 'lost' }
+  | { kind: 'chance'; component: string; what: 'declined' | 'lost' | 'fails'; often?: number }
 )
 
 type Written = Map<string, { value: unknown; ttlSeconds: number | null }>
@@ -67,10 +67,16 @@ async function explore(
       if (once) settled.set(component, flipped)
       return flipped
     },
-    happens(component, what) {
+    happens(component, what, often) {
       const flipped = decide()
       if (choices.length < MAX_CHOICES) {
-        choices.push({ kind: 'chance', component, what, flipped })
+        choices.push({
+          kind: 'chance',
+          component,
+          what,
+          flipped,
+          ...(often !== undefined && { often }),
+        })
       }
       return flipped
     },
@@ -115,6 +121,17 @@ const ran = (calls: Call[]): string[] =>
   )
 
 /**
+ * Whether what this call does was started before: a second try, after one that
+ * got far enough to call something itself. One that failed before that leaves
+ * nothing below to be done twice.
+ */
+const redoes = (call: Call, all: Call[]) =>
+  !!call.repeat &&
+  all.some(
+    (other) => other !== call && other.component === call.component && other.calls.length > 0,
+  )
+
+/**
  * Calls that overlap in time were made together. `twins` are the same calls made
  * for another video or user, which shows whether a key depends on who asks.
  * `again` is set below a call that was a second try.
@@ -124,10 +141,12 @@ function stages(calls: Call[], measured: Measured, twins: Call[] = [], again = f
   const result: Visit[][] = []
   let end = -Infinity
   // A DSA component is part of the server that calls it: no visit of its own.
-  const own = calls.filter((call) => call.type !== 'algorithm')
+  // What a person said no to never ran.
+  const own = calls.filter((call) => call.type !== 'algorithm' && call.approval !== 'no')
   for (const call of own.sort((a, b) => a.startMs - b.startMs)) {
     if (call.startMs >= end) result.push([])
-    result.at(-1)!.push(toVisit(call, measured, twinOf.get(call), again))
+    const below = again || redoes(call, calls)
+    result.at(-1)!.push(toVisit(call, measured, twinOf.get(call), again, below))
     end = Math.max(end, call.endMs)
   }
   return result
@@ -141,7 +160,15 @@ const consumerFailed = (call: Call) => call.status < 200 || call.status >= 300
 /** Messages wait on these until a server takes them. */
 const holds = (type: Call['type']) => type === 'queue' || type === 'stream'
 
-const toVisit = (call: Call, measured: Measured, twin?: Call, again = false): Visit => {
+const toVisit = (
+  call: Call,
+  measured: Measured,
+  twin?: Call,
+  /** This visit is a second try, or something one led to. */
+  again = false,
+  /** What it calls has been called for it before. */
+  below = again,
+): Visit => {
   // A breaker's calls count for the server it is in.
   const work =
     call.type === 'circuit-breaker' ? [] : ran(call.calls).flatMap((id) => measured.get(id) ?? [])
@@ -154,11 +181,11 @@ const toVisit = (call: Call, measured: Measured, twin?: Call, again = false): Vi
       ? // Each consumer says whether it managed, as what it didn't stays queued.
         call.calls.map((child, i) => [
           {
-            ...toVisit(child, measured, twin?.calls[i], again || call.repeat),
+            ...toVisit(child, measured, twin?.calls[i], below),
             ...(consumerFailed(child) && { failed: true }),
           },
         ])
-      : stages(call.calls, measured, twin?.calls, again || call.repeat),
+      : stages(call.calls, measured, twin?.calls, below),
   ...((isDatabase(call.type) || call.type === 'stream') &&
     call.key !== undefined &&
     twin?.component === call.component &&
@@ -167,6 +194,8 @@ const toVisit = (call: Call, measured: Measured, twin?: Call, again = false): Vi
   ...(call.blocked && { blocked: true }),
   ...(isFailure(call.status) && { error: true }),
   ...((again || call.repeat) && { repeat: true }),
+  ...(call.after && { after: true }),
+  ...(call.timedOut && { timedOut: true }),
   ...(holds(call.type) && { later: true }),
   ...(call.type === 'notifications' && { push: true }),
   ...(call.tokens !== undefined && { tokens: call.tokens }),
@@ -237,8 +266,9 @@ async function profileRequest(
         return { kind: 'call', component, side, ok: !flipped, ...(shared && { key }) }
       }
       if (choice.kind === 'chance') {
-        const { component, what, flipped } = choice
-        return { kind: 'chance', component, what, happened: flipped }
+        const { component, what, flipped, often } = choice
+        const known = often !== undefined && { often }
+        return { kind: 'chance', component, what, happened: flipped, ...known }
       }
       const other = second.choices[i]
       const perItem = other?.kind === 'lookup' && other.store !== choice.store

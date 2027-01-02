@@ -2,6 +2,7 @@ import { create } from 'zustand'
 import type { ComponentType } from '../catalog/types.ts'
 import type { DsaComponent } from '../dsa/engine/types.ts'
 import * as design from '../engine/design.ts'
+import type { ToolInput } from '../engine/tools.ts'
 import type { Failure, Language, Project, ProjectEdge, ProjectRequest } from '../engine/project.ts'
 import { createProject, type ScenarioId } from '../scenarios/index.ts'
 
@@ -15,6 +16,8 @@ interface Step {
   project: Project
   /** Restore it exactly. Otherwise the code typed since then is kept. */
   exact: boolean
+  /** The id this step changed, so that undo can change it back in that code. */
+  renamed?: [from: string, to: string]
 }
 
 /** A canvas that isn't showing, kept as it was left. */
@@ -26,7 +29,7 @@ interface Parked {
 
 /**
  * Undoing a change on the canvas must not throw away code, traffic settings, the
- * failures set up or the requests written.
+ * failures set up, the requests written or what a tool's model is told.
  */
 function keepCode(restored: Project, current: Project): Project {
   const nodes = restored.nodes.map((node) => {
@@ -36,6 +39,8 @@ function keepCode(restored: Project, current: Project): Project {
     delete copy.code
     delete copy.python
     delete copy.unreviewed
+    delete copy.description
+    delete copy.inputs
     // Another algorithm is other code: whether it was looked over goes with it.
     const asked = node.algorithm === now.algorithm ? now.unreviewed : node.unreviewed
     return {
@@ -43,6 +48,8 @@ function keepCode(restored: Project, current: Project): Project {
       ...(now.code !== undefined && { code: now.code }),
       ...(now.python !== undefined && { python: now.python }),
       ...(asked && { unreviewed: true }),
+      ...(now.description !== undefined && { description: now.description }),
+      ...(now.inputs && { inputs: now.inputs }),
     }
   })
   const { language, traffic, failures, requests, records } = current
@@ -85,6 +92,28 @@ interface DesignState {
   move: (moves: ({ id: string } & design.Point)[], dragging: boolean) => void
   /** Changes a component's setting. */
   setParam: (id: string, key: string, value: unknown) => void
+  /** Makes a box the last step of an Agent Loop. */
+  joinLoop: (id: string, loopId: string) => void
+  /** Adds a new box as the last step of a loop. */
+  addStep: (loopId: string, type: ComponentType) => void
+  /** Takes a box out of its loop. */
+  takeOut: (id: string) => void
+  /** Changes when a step runs. With no number, the loop's model picks it. */
+  setStep: (id: string, step: number | null) => void
+  /** Whether an agent that is picked answers the user itself. */
+  setHandoff: (id: string, on: boolean) => void
+  /** What a loop does when a step fails, and whether a person is asked first. */
+  setRules: (id: string, rules: design.Rules) => void
+  /** Which box of a loop checks its answer, or none of them. */
+  setCritic: (loopId: string, id: string | null) => void
+  /** Adds a new LLM to a loop, as its check. */
+  addCritic: (loopId: string) => void
+  /** Names a tool. Its id goes with the name until it is given one of its own. */
+  setName: (id: string, name: string) => void
+  /** Why the id can't be used, or null once it is changed. */
+  changeId: (id: string, wanted: string) => string | null
+  /** What the model is told about a tool. Typed, like code, so not an undo step. */
+  setToolDetails: (id: string, details: { description?: string; inputs?: ToolInput[] }) => void
   /** Typing has its own undo in the editor, so this adds no step here. */
   setCode: (id: string, code: string) => void
   /** Which language's code runs. Not an undo step: both are kept. */
@@ -108,15 +137,30 @@ const nothingSelected = { selectedNodes: [], selectedEdges: [] }
 
 export const useDesignStore = create<DesignState>()((set, get) => {
   /** Makes `next` the current design, remembering `before` for undo. */
-  const commit = (next: Project, before = get().project, exact = false) => {
+  const commit = (
+    next: Project,
+    before = get().project,
+    exact = false,
+    renamed?: Step['renamed'],
+  ) => {
     if (next === before) return
     set({
       project: next,
-      past: [...get().past, { project: before, exact }].slice(-HISTORY_LIMIT),
+      past: [...get().past, { project: before, exact, renamed }].slice(-HISTORY_LIMIT),
       future: [],
       beforeMove: null,
       notice: null,
     })
+  }
+
+  /** Keeps a component selected when its id changes. */
+  const follow = (from: string, to: string) =>
+    set({ selectedNodes: get().selectedNodes.map((id) => (id === from ? to : id)) })
+
+  /** A step that may have changed a component's id, from `id` to `to`. */
+  const renaming = (next: Project, id: string, to: string) => {
+    commit(next, get().project, false, id === to ? undefined : [id, to])
+    follow(id, to)
   }
 
   /** Drops what is selected but no longer there, or it would block the next pick. */
@@ -179,9 +223,59 @@ export const useDesignStore = create<DesignState>()((set, get) => {
     setAlgorithm: (id, algorithm) => commit(design.setAlgorithm(get().project, id, algorithm)),
 
     add: (type, at, params, algorithm) => {
-      const { project, id } = design.addNode(get().project, type, at, params, algorithm)
-      commit(project)
-      set({ selectedNodes: [id], selectedEdges: [] })
+      const before = get().project
+      // A loop is big, so outside another loop it goes to the nearest room for it.
+      const alone = type === 'agent-loop' && !design.loopAt(before, at)
+      const spot = alone ? design.freePosition(before, at, type) : at
+      const added = design.addNode(before, type, spot, params, algorithm)
+      let next = added.project
+      let notice: string | null = null
+      const loop = next !== before ? design.loopAt(before, spot) : null
+      if (loop) {
+        const joined = design.joinLoop(next, added.id, loop)
+        if (joined.ok) next = joined.project
+        else {
+          notice = joined.reason
+          const outside = design.freePosition(before, spot, type)
+          next = design.moveNodes(next, [{ id: added.id, ...outside }])
+        }
+      }
+      commit(next)
+      set({ selectedNodes: [added.id], selectedEdges: [], ...(notice && { notice }) })
+    },
+
+    joinLoop: (id, loopId) => {
+      const joined = design.joinLoop(get().project, id, loopId)
+      if (joined.ok) commit(joined.project)
+      else set({ notice: joined.reason })
+    },
+
+    addStep: (loopId, type) => {
+      const loop = get().project.nodes.find((node) => node.id === loopId)
+      if (!loop) return
+      const added = design.addNode(get().project, type, { x: loop.x, y: loop.y })
+      const joined = design.joinLoop(added.project, added.id, loopId)
+      if (joined.ok) commit(joined.project)
+      else set({ notice: joined.reason })
+    },
+
+    takeOut: (id) => commit(design.takeOut(get().project, id)),
+
+    setStep: (id, step) => commit(design.setStep(get().project, id, step)),
+
+    setHandoff: (id, on) => commit(design.setHandoff(get().project, id, on)),
+
+    setRules: (id, rules) => commit(design.setRules(get().project, id, rules)),
+
+    setCritic: (loopId, id) => commit(design.setCritic(get().project, loopId, id)),
+
+    addCritic: (loopId) => {
+      const loop = get().project.nodes.find((node) => node.id === loopId)
+      if (!loop) return
+      const added = design.addNode(get().project, 'ai-model', { x: loop.x, y: loop.y })
+      const joined = design.joinLoop(added.project, added.id, loopId)
+      if (joined.ok) commit(design.setCritic(joined.project, loopId, added.id))
+      else set({ notice: joined.reason })
     },
 
     connect: (from, to) => {
@@ -203,15 +297,35 @@ export const useDesignStore = create<DesignState>()((set, get) => {
         return
       }
       const before = beforeMove ?? project
-      const moved = next.nodes.some(
-        (node, i) => node.x !== before.nodes[i]?.x || node.y !== before.nodes[i]?.y,
-      )
+      // What was dragged into an Agent Loop is a step of it now, and what left isn't.
+      const settled = design.settleBoxes(next, before)
+      const changed = settled.project.nodes.some((node, i) => {
+        const was = before.nodes[i]
+        return node.x !== was?.x || node.y !== was.y || node.loop !== was.loop
+      })
       set({ beforeMove: null })
-      if (moved) commit(next, before)
+      if (changed) commit(settled.project, before)
       else set({ project: before })
+      if (settled.notice) set({ notice: settled.notice })
     },
 
     setParam: (id, key, value) => commit(design.setParam(get().project, id, key, value)),
+
+    setName: (id, name) => {
+      const named = design.setName(get().project, id, name)
+      renaming(named.project, id, named.id)
+    },
+
+    changeId: (id, wanted) => {
+      const { project } = get()
+      const problem = design.idProblem(project, id, wanted)
+      if (!problem) renaming(design.changeId(project, id, wanted), id, wanted)
+      return problem
+    },
+
+    setToolDetails: (id, details) => {
+      set({ project: design.setToolDetails(get().project, id, details), future: [] })
+    },
 
     setCode: (id, code) => {
       const { project } = get()
@@ -249,13 +363,17 @@ export const useDesignStore = create<DesignState>()((set, get) => {
       const { past, future, project } = get()
       const step = past.at(-1)
       if (!step) return
+      const { exact, renamed } = step
+      // The id is changed back first, so the code kept names the component again.
+      const now = renamed ? design.renameNode(project, renamed[1], renamed[0]) : project
       set({
-        project: step.exact ? step.project : keepCode(step.project, project),
+        project: exact ? step.project : keepCode(step.project, now),
         past: past.slice(0, -1),
-        future: [{ project, exact: step.exact }, ...future],
+        future: [{ project, exact, renamed }, ...future],
         beforeMove: null,
         notice: null,
       })
+      if (renamed) follow(renamed[1], renamed[0])
       prune()
     },
 
@@ -263,13 +381,16 @@ export const useDesignStore = create<DesignState>()((set, get) => {
       const { past, future, project } = get()
       const [step, ...rest] = future
       if (!step) return
+      const { exact, renamed } = step
+      const now = renamed ? design.renameNode(project, ...renamed) : project
       set({
-        project: step.exact ? step.project : keepCode(step.project, project),
-        past: [...past, { project, exact: step.exact }],
+        project: exact ? step.project : keepCode(step.project, now),
+        past: [...past, { project, exact, renamed }],
         future: rest,
         beforeMove: null,
         notice: null,
       })
+      if (renamed) follow(...renamed)
       prune()
     },
 

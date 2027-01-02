@@ -26,6 +26,7 @@ export const failureTypes: Record<FailureKind, { label: string; types: Component
       'embedding-model',
       'vector-db',
       'agent',
+      'agent-loop',
       'tool',
       'payment',
     ],

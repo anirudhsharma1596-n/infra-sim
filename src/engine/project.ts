@@ -2,6 +2,8 @@ import { z } from 'zod'
 import { componentTypes } from '../catalog/types.ts'
 import { componentSchema } from '../dsa/engine/schema.ts'
 import { connectionProblem } from './design.ts'
+import { canBeStep, MAX_STEP, MAX_TRIES } from './loop.ts'
+import { INPUT_NAME, inputTypes, MAX_DESCRIPTION, MAX_INPUTS, MAX_NAME, NODE_ID } from './tools.ts'
 
 const paramsSchema = z.record(z.string(), z.unknown())
 
@@ -11,7 +13,7 @@ export type Language = (typeof languages)[number]
 
 const nodeSchema = z.object({
   /** Readable, because user code calls components by id. */
-  id: z.string().regex(/^[a-z][a-z0-9-]{0,39}$/i),
+  id: z.string().regex(NODE_ID),
   type: z.enum(componentTypes),
   x: z.number(),
   y: z.number(),
@@ -25,6 +27,31 @@ const nodeSchema = z.object({
   unreviewed: z.boolean().optional(),
   /** A DSA component: a copy of what was saved on the DSA canvas. */
   algorithm: componentSchema.optional(),
+  /** The Agent Loop this box is a step of. */
+  loop: z.string().regex(NODE_ID).optional(),
+  /** When it runs there. Steps with the same number run at the same time. */
+  step: z.number().int().min(1).max(MAX_STEP).optional(),
+  /** In a loop whose model picks: this box runs first, in this order. */
+  first: z.number().int().min(1).max(MAX_STEP).optional(),
+  /** An agent that, once picked, answers the user itself instead of reporting back. */
+  handoff: z.boolean().optional(),
+  /** The box of its loop that checks the answer, and sends the loop round again. */
+  critic: z.boolean().optional(),
+  /** How many times its loop tries it while it fails. Once when left out. */
+  tries: z.number().int().min(1).max(MAX_TRIES).optional(),
+  /** Its loop carries on without it when it still fails. */
+  goOn: z.boolean().optional(),
+  /** Its loop asks a person before running it, and this is what they answer. */
+  approval: z.enum(['yes', 'no']).optional(),
+  /** The learner's own name for a tool or an agent. */
+  name: z.string().max(MAX_NAME).optional(),
+  /** What a tool or an agent does, which the model reads when it chooses one. */
+  description: z.string().max(MAX_DESCRIPTION).optional(),
+  /** What a tool is given, as the model is told. */
+  inputs: z
+    .array(z.object({ name: z.string().regex(INPUT_NAME), type: z.enum(inputTypes) }))
+    .max(MAX_INPUTS)
+    .optional(),
 })
 
 export const MAX_RPS = 1_000_000
@@ -139,9 +166,22 @@ export function parseProject(input: unknown): ParseResult {
     return refuse('A project can have only one virtual network.')
   }
 
+  const loops = new Set(project.nodes.flatMap((n) => (n.type === 'agent-loop' ? [n.id] : [])))
+  for (const { id, type, loop } of project.nodes) {
+    if (loop && !(loops.has(loop) && canBeStep(type))) {
+      return refuse(`The component "${id}" is in a loop that can’t hold it.`)
+    }
+  }
+
   // Add the connections one at a time, so each obeys the same rules as on the canvas.
   const checked: Project = { ...project, edges: [] }
-  for (const { from, to } of project.edges) {
+  // A loop calls its steps, whether or not the file has the arrows that say so.
+  const missing = project.nodes.flatMap(({ id, loop }) =>
+    loop && !project.edges.some((edge) => edge.from === loop && edge.to === id)
+      ? [{ from: loop, to: id }]
+      : [],
+  )
+  for (const { from, to } of [...project.edges, ...missing]) {
     const problem = connectionProblem(checked, from, to)
     if (problem) return refuse(problem)
     checked.edges.push({ from, to })

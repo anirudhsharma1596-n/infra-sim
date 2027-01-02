@@ -120,6 +120,12 @@ function createWorld(job: World, lens: { control?: Control } = {}, kept = held()
     follow(script?: ProviderScript) {
       kept.script = script && { declines: !!script.declines, left: [...(script.first ?? [])] }
     },
+    /** Whether a call to a box set to fail by chance does so this time. */
+    breaks(node: Node) {
+      const often = node.options?.failShare ?? 0
+      if (!often) return false
+      return lens.control ? lens.control.happens(node.id, 'fails', often) : strikes(often)
+    },
     /** What the script has in store for the charge now arriving. */
     nextFault: () => kept.script?.left.shift(),
     /** A provider that fails takes nothing. A profile turns the call away instead. */
@@ -231,20 +237,27 @@ function asResponse(result: unknown): SimResponse {
 
 type Sandbox = ReturnType<typeof createWorld>
 
+/** Lets the people asked give their answers. True if any were waiting. */
+type Release = () => boolean
+
 /** Moves the clock on until it is all answered, or nothing is left to wake. */
-async function wait(host: LogicHost, answered: () => boolean) {
+async function wait(host: LogicHost, answered: () => boolean, release: Release) {
   let idle = 0
   while (!answered() && idle < MAX_IDLE_TURNS) {
     await host.nextTurn()
-    if (!answered()) idle = host.clock.advance() ? 0 : idle + 1
+    // A person answers only once there is nothing else left to do.
+    if (!answered()) idle = host.clock.advance() || release() ? 0 : idle + 1
   }
 }
 
 /** Lets calls that nobody waited for finish. */
-async function drain(host: LogicHost) {
+async function drain(host: LogicHost, release: Release) {
   do await host.nextTurn()
-  while (host.clock.advance())
+  while (host.clock.advance() || release())
 }
+
+/** Boxes that can be set to fail, to see what their caller does. */
+const canBreak: ReadonlySet<ComponentType> = new Set(['tool', 'agent', 'ai-model'])
 
 /** Adds a message to a stream, which answers with where it went. */
 function write(stream: Stream, message: unknown, sent: Sent): SimResponse {
@@ -301,6 +314,17 @@ function startRequest(
   /** Messages on queues and notifications, handed over once Users has an answer. */
   const messages: { from: Node; message: unknown; record: Call }[] = []
   const pushed: Push[] = []
+  /** How many times each box has been called, for those that fail at first. */
+  const tried = new Map<string, number>()
+  /** Boxes a person has said yes to, so trying one again doesn't ask twice. */
+  const allowed = new Set<string>()
+  /** Calls waiting for a person to answer. */
+  const asking: { component: string; answer: () => void }[] = []
+  /** The user has been told to wait, so what runs from now on is after that. */
+  let late = false
+  let early: { answer: SimResponse; at: number } | undefined
+  const ask = (component: string) =>
+    new Promise<void>((answer) => asking.push({ component, answer }))
 
   const calledBy = (from: Node, to: string) =>
     job.design.edges.some((edge) => edge.from === from.id && edge.to === to)
@@ -418,8 +442,13 @@ function startRequest(
       throw new SimError(`There were more than ${MAX_CALLS} calls for one request. Is it a loop?`)
     }
     const copy = plain(message, 'A message')
-    const { op, key, messages: said } = (copy ?? {}) as Record<string, unknown>
+    const { op, key, messages: said, question, answer } = (copy ?? {}) as Record<string, unknown>
     const chat = target.type === 'ai-model' && op === 'chat' && Array.isArray(said)
+    /** What a model reads to check an answer. */
+    const judged =
+      target.type === 'ai-model' && op === 'judge'
+        ? [{ content: question }, { content: answer }]
+        : null
     // Code sending to a WebSocket is sending to a user. Anything else is passed on.
     const out = target.type === 'websocket' && components[from.type].runtime === 'user-code'
     const record: Call = {
@@ -433,7 +462,9 @@ function startRequest(
       endMs: 0,
       calls: [],
       memory: [],
+      ...(late && { after: true }),
       ...(chat && { tokens: tokensOf(said) }),
+      ...(judged && { tokens: tokensOf(judged) }),
     }
     parent.calls.push(record)
     const side = sideOf(target.type, typeof op === 'string' ? op : undefined)
@@ -448,19 +479,44 @@ function startRequest(
     const inside = breaker || target.type === 'algorithm'
     // A breaker is open or it isn't, for all that one request asks of it.
     const once = out || breaker
-    const turned = target.type !== 'algorithm' && control?.rejects(target.id, side, asked, once)
-    if (!record.blocked && turned) record.rejected = true
     noteRepeat(parent, record, copy)
+    // An Agent Loop asks a person before it runs some of its boxes.
+    const approval = from.type === 'agent-loop' ? target.options?.approval : undefined
+    if (approval && !(record.repeat && allowed.has(target.id))) {
+      record.approval = approval
+      await ask(target.id)
+      if (late) record.after = true
+    }
+    const refused = record.approval === 'no'
+    if (record.approval === 'yes') allowed.add(target.id)
+    const turned =
+      !refused && target.type !== 'algorithm' && control?.rejects(target.id, side, asked, once)
+    if (!record.blocked && turned) record.rejected = true
 
     // A call to either never leaves the server.
-    const wireMs = inside ? 0 : hopMs.value
+    const wireMs = inside || refused ? 0 : hopMs.value
     await clock.sleep(wireMs)
-    await clock.sleep(serviceMs[target.type].value)
     const { runtime } = components[target.type]
+    const began = clock.now
+    const limit = target.options?.timeoutMs
+    const work = serviceMs[target.type].value + (target.options?.workMs ?? 0)
+    // A function whose work alone takes too long is stopped before it ends.
+    const over = limit !== undefined && work > limit
+    await clock.sleep(refused ? 0 : over ? limit : work)
     const paying = target.type === 'payment'
     const fault = paying ? world.nextFault() : undefined
+    const flaky = !refused && !record.rejected && canBreak.has(target.type)
+    const count = flaky ? (tried.get(target.id) ?? 0) + 1 : 0
+    if (flaky) tried.set(target.id, count)
+    const broken =
+      flaky && (count <= (target.options?.failsFirst ?? 0) || world.breaks(target))
     let response: SimResponse
-    if (record.rejected && (target.type === 'rate-limiter' || out)) {
+    if (refused) {
+      response = { status: 403, body: 'A person said no' }
+    } else if (broken) {
+      response = { status: 503, body: `${target.id} failed, as it is set to` }
+      delete record.tokens
+    } else if (record.rejected && (target.type === 'rate-limiter' || out)) {
       response = { status: 429, body: 'Too many requests' }
     } else if (record.rejected && breaker) {
       response = { status: 503, body: 'The circuit breaker is open' }
@@ -472,6 +528,8 @@ function startRequest(
       response = { status: 503, body: `${components[target.type].label} is unavailable` }
       const asked = paying ? orderOf(copy) : null
       if (asked) record.charge = chargeOf(asked, 'failed')
+    } else if (over) {
+      response = { status: 504, body: '' }
     } else if (runtime === 'user-code') {
       response = await runCode(target, copy, record)
     } else if (target.type === 'algorithm') {
@@ -493,8 +551,24 @@ function startRequest(
       const holds = target.type === 'queue' || target.type === 'notifications'
       if (holds && response.status === 202) messages.push({ from: target, message: copy, record })
     }
+    // Its work done, or what it waited for, may have taken it past its limit.
+    if (limit !== undefined && !refused && !broken && (over || clock.now - began > limit)) {
+      record.timedOut = true
+      response = { status: 504, body: `${target.id} was stopped: it ran past its time limit` }
+    }
     await clock.sleep(wireMs)
 
+    if (chat) {
+      const { tool, matched } = (response.body ?? {}) as { tool?: unknown; matched?: unknown }
+      if (Array.isArray(matched)) {
+        const words = matched.map(String)
+        record.choice = { ...(typeof tool === 'string' && { tool }), words }
+      }
+    }
+    if (op === 'judge') {
+      const { pass } = (response.body ?? {}) as { pass?: unknown }
+      if (typeof pass === 'boolean') record.verdict = pass
+    }
     record.status = response.status
     record.endMs = clock.now - start
     // The caller's code carries on from here.
@@ -505,10 +579,21 @@ function startRequest(
     return plain(response, 'A response') as SimResponse
   }
 
-  const finish = (response: SimResponse | null, timeMs: number): RequestRun => {
+  const finish = (
+    response: SimResponse | null,
+    timeMs: number,
+    later?: SimResponse,
+  ): RequestRun => {
     trace.status = response?.status ?? 0
     trace.endMs = timeMs
-    return { response, trace, timeMs, error, ...(pushed.length > 0 && { pushed }) }
+    return {
+      response,
+      trace,
+      timeMs,
+      error,
+      ...(pushed.length > 0 && { pushed }),
+      ...(later && { later }),
+    }
   }
 
   const chosen = item.to === undefined ? undefined : calledBy(users, item.to)
@@ -554,13 +639,29 @@ function startRequest(
     }
   }
 
+  /** With nothing else going on, whoever is being asked gives their answer. */
+  function release(): boolean {
+    if (asking.length === 0) return false
+    // Nobody can keep the user waiting while a person decides.
+    if (first && !first.answer && !early) {
+      const waitingForApproval = asking.map((item) => item.component)
+      early = {
+        answer: { status: 202, body: { waitingForApproval } },
+        at: clock.now - start + hopMs.value,
+      }
+      late = true
+    }
+    for (const { answer } of asking.splice(0)) answer()
+    return true
+  }
+
   /** Gives a message or an event to the box behind it, and waits for that. */
   async function hand(from: Node, to: string, message: unknown, record: Call) {
     running = from.id
     const made = begin(from, to, message, record)
-    await wait(host, () => made.answer !== undefined)
+    await wait(host, () => made.answer !== undefined, release)
     if (!made.answer) neverAnswered()
-    await drain(host)
+    await drain(host, release)
     return made.answer
   }
 
@@ -617,7 +718,8 @@ function startRequest(
   }
 
   return {
-    answered: () => !first || first.answer !== undefined,
+    answered: () => !first || first.answer !== undefined || early !== undefined,
+    release,
 
     /** Once answered, or given up on: hands over what was left on queues. */
     async end(): Promise<RequestRun> {
@@ -625,14 +727,16 @@ function startRequest(
         if (quiet) await deliver()
         return finish(null, 0)
       }
-      response = first.answer
+      response = early ? early.answer : first.answer
       if (!response) {
         neverAnswered()
         return finish(null, clock.now - start)
       }
-      timeMs = first.at
+      timeMs = early ? early.at : first.at
+      const later = early ? first.answer : undefined
+      if (early && !later) neverAnswered()
       await deliver()
-      return finish(response, timeMs)
+      return finish(response, timeMs, later)
     },
   }
 }
@@ -648,9 +752,10 @@ async function runTogether(
   const sent = items.map(({ item, world }) =>
     startRequest(job, host, world, item, index, control),
   )
-  await wait(host, () => sent.every((request) => request.answered()))
+  const release = () => sent.map((request) => request.release()).some(Boolean)
+  await wait(host, () => sent.every((request) => request.answered()), release)
   // Without counting their time.
-  await drain(host)
+  await drain(host, release)
 
   const runs: RequestRun[] = []
   for (const request of sent) runs.push(await request.end())

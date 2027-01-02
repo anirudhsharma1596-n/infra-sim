@@ -1,4 +1,4 @@
-import { agent, embeddingModel, tool, vectorDb } from './ai.ts'
+import { agent, agentLoop, embeddingModel, tool, vectorDb } from './ai.ts'
 import { algorithm } from './algorithm.ts'
 import { aiModel } from './aiModel.ts'
 import { apiGateway } from './apiGateway.ts'
@@ -35,6 +35,7 @@ export const components: Record<ComponentType, ComponentDef> = {
   'embedding-model': embeddingModel,
   'vector-db': vectorDb,
   agent,
+  'agent-loop': agentLoop,
   tool,
   queue,
   notifications,

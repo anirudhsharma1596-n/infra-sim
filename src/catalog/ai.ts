@@ -1,5 +1,6 @@
 // The parts of an AI system beside the model itself: embeddings, a vector
-// database, and the agent and its tools, which are your code on Lambda.
+// database, the agent and its tools, which are your code on Lambda, and the
+// Agent Loop, which is code written for you from the boxes inside it.
 import type { ComponentDef } from './types.ts'
 
 export const embeddingModel: ComponentDef = {
@@ -38,10 +39,20 @@ export const agent: ComponentDef = {
   help: 'Your code in a loop: ask the model, run the tool it picks, and ask again until it answers.',
 }
 
+export const agentLoop: ComponentDef = {
+  ...onLambda,
+  type: 'agent-loop',
+  idPrefix: 'loop',
+  label: 'Agent Loop',
+  help: 'Runs the Tools, LLMs, Agents and loops you drag into it, either in the order of their numbers or as its LLM picks them. Its code is written for you.',
+  // Only its own steps: see the design rules.
+  calls: ['agent', 'agent-loop', 'ai-model', 'tool'],
+}
+
 export const tool: ComponentDef = {
   ...onLambda,
   type: 'tool',
   idPrefix: 'tool',
   label: 'Tool',
-  help: 'Something an agent can do, such as looking up an order. It is your code too.',
+  help: 'Something an agent can do, such as looking up an order. It is your code too. Give it a description, and the LLM picks it by the words in it.',
 }

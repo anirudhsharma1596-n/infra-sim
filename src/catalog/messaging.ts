@@ -9,7 +9,7 @@ export const queue: ComponentDef = {
   name: { aws: 'Amazon SQS', azure: 'Azure Service Bus' },
   help: 'Holds messages until a server is ready for them. Sending one returns at once, and the server it points to does the work afterwards.',
   runtime: 'built-in',
-  calls: ['app-server', 'tool', 'agent'],
+  calls: ['app-server', 'tool', 'agent', 'agent-loop'],
   messages: ['{ …your message }'],
 }
 
@@ -31,7 +31,7 @@ export const notifications: ComponentDef = {
   name: { aws: 'Amazon SNS', azure: 'Azure Service Bus topics' },
   help: 'Send it one message, and everything it points to gets its own copy. Sending returns at once. Amazon SNS can also send texts and emails itself; here a provider does that, so you can see what happens when it is slow or down.',
   runtime: 'built-in',
-  calls: ['queue', 'app-server', 'tool', 'agent'],
+  calls: ['queue', 'app-server', 'tool', 'agent', 'agent-loop'],
   messages: ['{ …your message }'],
 }
 
@@ -42,7 +42,7 @@ export const stream: ComponentDef = {
   name: { aws: 'Amazon MSK', azure: 'Azure Event Hubs' },
   help: 'Keeps every event, in partitions. Each box it points to reads all of them at its own pace, one at a time in each partition, and can read them again. Events with the same key go to the same partition, so they stay in order.',
   runtime: 'built-in',
-  calls: ['app-server', 'tool', 'agent'],
+  calls: ['app-server', 'tool', 'agent', 'agent-loop'],
   messages: ['{ key, value }'],
 }
 
@@ -54,7 +54,7 @@ export const websocket: ComponentDef = {
   help: 'Keeps a connection open to each user, so a server can send to them without being asked. Every connect, disconnect and message goes to the one box it points to. To send, a server calls it, so draw an arrow back.',
   // Passes on what users send. What servers send through it is a message.
   runtime: 'forward',
-  calls: ['load-balancer', 'app-server', 'tool', 'agent'],
+  calls: ['load-balancer', 'app-server', 'tool', 'agent', 'agent-loop'],
   messages: ['{ to: connection, data }'],
 }
 

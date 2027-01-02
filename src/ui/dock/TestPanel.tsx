@@ -1,6 +1,14 @@
 import { designOf } from '../../engine/logic/job.ts'
-import { describeAnswers, describePath } from '../../engine/logic/path.ts'
+import {
+  describeAnswers,
+  describeApprovals,
+  describeChecks,
+  describeChoices,
+  describePath,
+  describeTries,
+} from '../../engine/logic/path.ts'
 import type { ScenarioTest } from '../../engine/logic/types.ts'
+import { handoffsOf } from '../../engine/loop.ts'
 import { scenarioOf } from '../../scenarios/index.ts'
 import { useDesignStore } from '../../store/designStore.ts'
 import { useDockStore } from '../../store/dockStore.ts'
@@ -88,6 +96,7 @@ function answerText(body: unknown): string {
 
 function TestRow({ test, number, result, showAnswer }: TestRowProps) {
   const error = result?.run.error
+  const nodes = useDesignStore((state) => state.project.nodes)
 
   return (
     <li data-testid={`test-${test.id}`} className="rounded-md border border-line px-2.5 py-1.5">
@@ -128,10 +137,26 @@ function TestRow({ test, number, result, showAnswer }: TestRowProps) {
               Answer: {result.run.response.status} <code>{answerText(result.run.response.body)}</code>
             </p>
           )}
+          {showAnswer && result.run.later && (
+            <p className="text-xs break-all">
+              After the person answered: {result.run.later.status}{' '}
+              <code>{answerText(result.run.later.body)}</code>
+            </p>
+          )}
           <p className="text-xs text-muted">
             {result.run.others ? 'Path of the first' : 'Path'}:{' '}
             <code>{describePath(result.run.trace)}</code> · {result.run.timeMs} ms (estimate)
           </p>
+          {[
+            ...describeApprovals(result.run.trace),
+            ...describeTries(result.run.trace),
+            ...describeChoices(result.run.trace, handoffsOf(nodes)),
+            ...describeChecks(result.run.trace),
+          ].map((line) => (
+            <p key={line} className="text-xs text-muted">
+              {line}
+            </p>
+          ))}
           <TestCharges run={result.run} />
         </div>
       )}

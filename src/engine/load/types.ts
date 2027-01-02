@@ -58,6 +58,10 @@ export interface Visit {
   error?: boolean
   /** A second try, or something a second try led to. */
   repeat?: boolean
+  /** Done after the user had their answer, once a person had been asked. */
+  after?: boolean
+  /** A function stopped at its time limit, which whoever called it was told. */
+  timedOut?: boolean
   /** The DSA components it runs while it is here, one entry for each call. */
   work?: Work[]
 }
@@ -66,8 +70,17 @@ export interface Visit {
 export type Decision =
   | { kind: 'call'; component: string; side: Side; ok: boolean; key?: string }
   | { kind: 'lookup'; group: string; hit: boolean }
-  /** A payment provider declining a card, or losing its answer. */
-  | { kind: 'chance'; component: string; what: 'declined' | 'lost'; happened: boolean }
+  /**
+   * A payment provider declining a card or losing its answer, or a call failing
+   * because its box is set to, `often` of the time.
+   */
+  | {
+      kind: 'chance'
+      component: string
+      what: 'declined' | 'lost' | 'fails'
+      often?: number
+      happened: boolean
+    }
 
 export interface Variant {
   decisions: Decision[]

@@ -38,7 +38,7 @@ test('a card opens its canvas, and the header leads back', async ({ page }) => {
   await expect(page).toHaveURL(/#\/shortener$/)
   await expect(path(page)).toContainText('URL shortener')
   await expect(page.getByRole('button', { name: 'Undo' })).toBeVisible()
-  await expect(boxes(page).getByRole('button')).toHaveCount(23)
+  await expect(boxes(page).getByRole('button')).toHaveCount(24)
   await expect(boxes(page).getByRole('link')).toHaveCount(0)
 
   await path(page).getByRole('link', { name: 'Problems' }).click()

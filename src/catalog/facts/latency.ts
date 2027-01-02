@@ -32,6 +32,7 @@ export const serviceMs: Record<ComponentType, Fact> = {
   'vector-db': guess(20),
   // Their own code, with one whole vCPU.
   agent: guess(10),
+  'agent-loop': guess(10),
   tool: guess(20),
   // Putting one message on, or taking it off.
   queue: guess(10),
