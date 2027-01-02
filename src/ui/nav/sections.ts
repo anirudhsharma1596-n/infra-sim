@@ -24,6 +24,7 @@ export const sections: Section[] = [
       'cdn',
       'load-balancer',
       'rate-limiter',
+      'circuit-breaker',
       'app-server',
       'cache',
       'object-storage',
@@ -88,6 +89,11 @@ export const catalogue: { title: string; problems: Problem[] }[] = [
         route: 'tickets',
         label: 'Tickets oversold',
         about: 'Everyone buys at once, and the same seat is sold twice.',
+      },
+      {
+        route: 'payments',
+        label: 'Charged twice',
+        about: 'The payment company goes quiet, the checkout asks again, and some pay twice.',
       },
       {
         route: 'clicks',

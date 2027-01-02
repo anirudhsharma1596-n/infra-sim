@@ -1,3 +1,4 @@
+import { designOf } from '../../engine/logic/job.ts'
 import { describeAnswers, describePath } from '../../engine/logic/path.ts'
 import type { ScenarioTest } from '../../engine/logic/types.ts'
 import { scenarioOf } from '../../scenarios/index.ts'
@@ -5,6 +6,7 @@ import { useDesignStore } from '../../store/designStore.ts'
 import { useDockStore } from '../../store/dockStore.ts'
 import { useRunStore, type TestResult } from '../../store/runStore.ts'
 import { designSignature } from '../../store/signature.ts'
+import { TestCharges } from './Charges.tsx'
 import { RequestEditor } from './RequestEditor.tsx'
 import { Review } from './Review.tsx'
 import { button } from '../buttons.ts'
@@ -14,7 +16,13 @@ export function TestPanel() {
   const project = useDesignStore((state) => state.project)
   const stale = results !== null && ranSignature !== designSignature(project)
   const blank = project.scenarioId === 'blank'
-  const { tests } = scenarioOf(project)
+  const scenario = scenarioOf(project)
+  const { tests } = scenario
+  // Unless a test says what the payment provider does, it is written for one
+  // that takes every payment.
+  const unsteady =
+    tests.some((test) => !test.provider) &&
+    designOf(project, scenario).nodes.some((node) => node.type === 'payment' && node.options)
 
   let summary = blank
     ? 'Run the requests to see what your design answers.'
@@ -41,6 +49,12 @@ export function TestPanel() {
           <p aria-live="polite" className="font-medium">
             {summary}
           </p>
+          {unsteady && !blank && (
+            <p className="text-xs text-muted">
+              <span aria-hidden="true">▲ </span>The payment provider is set to decline, fail or
+              lose answers, so the tests may come out differently.
+            </p>
+          )}
           <ol className="flex flex-col gap-1.5">
             {tests.map((test, index) => (
               <TestRow
@@ -118,6 +132,7 @@ function TestRow({ test, number, result, showAnswer }: TestRowProps) {
             {result.run.others ? 'Path of the first' : 'Path'}:{' '}
             <code>{describePath(result.run.trace)}</code> · {result.run.timeMs} ms (estimate)
           </p>
+          <TestCharges run={result.run} />
         </div>
       )}
     </li>

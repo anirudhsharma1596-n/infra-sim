@@ -15,6 +15,13 @@ export function describeSize(type: ComponentType, model: NodeModel): string {
     return `${rate}, ${model.readMs} ms a read and ${model.writeMs} ms a write. Up to ${count(model.queueMax)} can wait.`
   }
   const each = `${count(model.serviceMs)} ms each`
+  if (type === 'payment' && model.kind === 'pool') {
+    return `Takes up to ${count(model.maxRps ?? 0)} payments a second, ${each}. The rest are turned away.`
+  }
+  if (model.kind === 'breaker') {
+    const { failShare, openS, probes } = model
+    return `Opens when ${Math.round(failShare * 100)}% of the calls in a second fail. Stays open ${count(openS)} s, then lets ${count(probes)} a second through to check.`
+  }
   if (model.kind === 'limiter') {
     const { algorithm, rps, windowS, burst } = model
     const limit = `${count(rps)} requests/s`

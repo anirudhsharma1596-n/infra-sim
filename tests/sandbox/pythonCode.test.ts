@@ -41,6 +41,8 @@ import { clicks } from '../../src/scenarios/clicks/index.ts'
 import { referenceProject as clicksProject } from '../../src/scenarios/clicks/solution.ts'
 import { livechat } from '../../src/scenarios/livechat/index.ts'
 import { referenceProject as livechatProject } from '../../src/scenarios/livechat/solution.ts'
+import { payments } from '../../src/scenarios/payments/index.ts'
+import { referenceProject as paymentsProject } from '../../src/scenarios/payments/solution.ts'
 import { tickets } from '../../src/scenarios/tickets/index.ts'
 import { referenceProject as ticketsProject } from '../../src/scenarios/tickets/solution.ts'
 import { loadPythonForTests } from './micropython.ts'
@@ -84,6 +86,7 @@ const challenges: [string, Scenario, () => Project][] = [
   ['shop', shop, shopProject],
   ['orders', orders, ordersProject],
   ['tickets', tickets, ticketsProject],
+  ['payments', payments, paymentsProject],
   ['clicks', clicks, clicksProject],
   ['livechat', livechat, livechatProject],
   ['chatbot', chatbot, chatbotProject],
@@ -107,7 +110,7 @@ describe.each(challenges)('%s in Python', (_, scenario, make) => {
   })
 })
 
-describe.each(challenges.slice(0, 8))('a load profile of %s in Python', (_, scenario, make) => {
+describe.each(challenges.slice(0, 9))('a load profile of %s in Python', (_, scenario, make) => {
   it('finds the same paths as in JavaScript', async () => {
     const profile = (project: Project) =>
       runProfile(buildProfileJob(project, scenario), hostFor(project))

@@ -24,8 +24,22 @@ export function codeFor(
   return (takesMessages && consumerCode) || (starterCode[node.type] ?? '')
 }
 
+/** How often a payment provider goes wrong, as shares. Nothing for never. */
+function paymentOptions(node: ProjectNode): NodeOptions | undefined {
+  const values = valuesOf('payment', node.params.aws)
+  const shares = [
+    ['failShare', values.errorPct],
+    ['declineShare', values.declinePct],
+    ['lostShare', values.lostPct],
+  ].flatMap(([name, percent]) =>
+    (percent as number) > 0 ? [[name as string, (percent as number) / 100]] : [],
+  )
+  return shares.length ? (Object.fromEntries(shares) as NodeOptions) : undefined
+}
+
 function optionsOf(node: ProjectNode): NodeOptions | undefined {
   const { type } = node
+  if (type === 'payment') return paymentOptions(node)
   if (type !== 'ai-model' && type !== 'embedding-model' && type !== 'stream') return undefined
   const values = valuesOf(type, node.params.aws)
   if (type === 'stream') return { partitions: values.partitions as number }
@@ -64,7 +78,7 @@ export function buildJob(project: Project, scenario: Scenario): LogicJob {
     design: designOf(project, scenario),
     // Only plain data: the checks stay outside the sandbox.
     requests: scenario.tests.map((test) => {
-      const { request, entry, down, to, restarted, together, before, apart } = test
+      const { request, entry, down, to, restarted, together, before, apart, provider } = test
       return {
         request,
         entry,
@@ -74,6 +88,7 @@ export function buildJob(project: Project, scenario: Scenario): LogicJob {
         ...(together && { together }),
         ...(before && { before }),
         ...(apart && { apart }),
+        ...(provider && { provider }),
       }
     }),
     data: scenario.data,

@@ -10,6 +10,8 @@ export const serviceMs: Record<ComponentType, Fact> = {
   'load-balancer': guess(1),
   // Looking up one count and passing the request on.
   'rate-limiter': guess(1),
+  // A check in memory, inside the server that calls.
+  'circuit-breaker': guess(0),
   'virtual-network': guess(0),
   cdn: guess(2),
   'app-server': guess(10),

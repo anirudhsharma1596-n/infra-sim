@@ -36,10 +36,31 @@ export interface Call {
   tokens?: number
   /** Turned away by a full component. Only in load profiles. */
   rejected?: boolean
+  /** The same thing asked again, after a no or a failure. */
+  repeat?: boolean
   /** The virtual network, when the call went out through its NAT gateway. */
   via?: string
   /** The NAT gateway was down. Only in load profiles. */
   blocked?: boolean
+  /** What a payment provider did with a charge. */
+  charge?: Charge
+}
+
+export interface Charge {
+  /** Which order it is for, if the code said. */
+  order?: string
+  amount?: number
+  /**
+   * `repeat` is a key the provider has seen, so nothing new is taken. `failed`
+   * never got as far as taking anything.
+   */
+  result: 'paid' | 'declined' | 'repeat' | 'failed'
+  /** Sent with this key. */
+  key?: string
+  /** Money had already been taken for this order. */
+  again?: boolean
+  /** The answer never came back. */
+  lost?: boolean
 }
 
 /** Lets a load profile decide how things turn out, so it can find every path. */
@@ -49,6 +70,8 @@ export interface Control {
    * one answer serves every such call in the request.
    */
   rejects: (component: string, side: Side, key?: string, once?: boolean) => boolean
+  /** True declines a card, or loses the answer to a charge. */
+  happens: (component: string, what: 'declined' | 'lost') => boolean
   /** A lookup in a Cache or in memory. Undefined is a miss. */
   lookup: (holder: string, key: string, inMemory: boolean) => { value: unknown } | undefined
   wrote: (
@@ -82,6 +105,15 @@ export interface LogicRequest {
   before?: Before
   /** Each request, here and before, is handled by a server of its own. */
   apart?: boolean
+  /** What the payment provider does while this runs, whatever its settings say. */
+  provider?: ProviderScript
+}
+
+export interface ProviderScript {
+  /** Every card is declined. */
+  declines?: boolean
+  /** What becomes of the first charges, in turn. After them all goes well. */
+  first?: ('fail' | 'lost')[]
 }
 
 /** One thing that happens before the request a test looks at. */
@@ -169,6 +201,10 @@ export interface NodeOptions {
   dimensions?: number
   /** How many partitions a stream has. */
   partitions?: number
+  /** How often a payment provider fails, declines a card or loses an answer, 0–1. */
+  failShare?: number
+  declineShare?: number
+  lostShare?: number
 }
 
 /** Everything a logic run needs, as plain data that can be sent to the sandbox. */

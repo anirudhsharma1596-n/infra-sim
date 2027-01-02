@@ -29,6 +29,8 @@ import { shop } from '../../src/scenarios/ecommerce/index.ts'
 import { orders } from '../../src/scenarios/orders/index.ts'
 import { referenceProject as ordersAnswer } from '../../src/scenarios/orders/solution.ts'
 import { referenceProject as shopAnswer } from '../../src/scenarios/ecommerce/solution.ts'
+import { payments } from '../../src/scenarios/payments/index.ts'
+import { referenceProject as paymentsAnswer } from '../../src/scenarios/payments/solution.ts'
 import { shortener } from '../../src/scenarios/shortener/index.ts'
 import { solutions } from '../../src/scenarios/solutions.ts'
 import { referenceProject as shortenerAnswer } from '../../src/scenarios/shortener/solution.ts'
@@ -55,6 +57,7 @@ const challenges: [string, Scenario, () => Project][] = [
   ['chatbot', chatbot, chatbotAnswer],
   ['orders', orders, ordersAnswer],
   ['tickets', tickets, ticketsAnswer],
+  ['payments', payments, paymentsAnswer],
   ['clicks', clicks, clicksAnswer],
   ['livechat', livechat, livechatAnswer],
 ]

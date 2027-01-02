@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { displayName } from '../../engine/design.ts'
-import type { SoFar } from '../../engine/load/soFar.ts'
+import { retried, type SoFar } from '../../engine/load/soFar.ts'
 import { useDesignStore } from '../../store/designStore.ts'
 import { TimeChart } from '../charts/TimeChart.tsx'
 import { count, percent, time } from '../format.ts'
@@ -31,6 +31,11 @@ export function LoadCharts({ result, second }: { result: Charted; second?: numbe
   }))
   const used = Object.entries(summary.nodes).filter(([, node]) => node.peakArrivals > 0)
   const queued = used.filter(([, node]) => node.peakQueue >= 1)
+  // A circuit breaker has no size, so how busy it is says nothing.
+  const breakers = used.filter(([id]) => ticks[0]?.nodes[id]?.breaker)
+  const sized = used.filter((item) => !breakers.includes(item))
+  const again = new Set(retried(ticks).map((box) => box.component))
+  const calls = used.filter((item) => breakers.includes(item) || again.has(item[0]))
   const busiest = Math.max(1, ...used.map(([, node]) => node.peakUtilisation))
   // One scale for all the busy charts, so they can be compared.
   const top = Math.ceil((busiest * 100) / 50) * 50
@@ -68,10 +73,48 @@ export function LoadCharts({ result, second }: { result: Charted; second?: numbe
         />
       </div>
 
+      {calls.length > 0 && (
+        <section className="flex flex-col gap-1" aria-label="Calls a second">
+          <h4 className={heading}>Calls a second</h4>
+          <div className="grid grid-cols-2 gap-3 lg:grid-cols-3">
+            {calls.map((item) => {
+              const [id] = item
+              const breaker = breakers.includes(item)
+              return (
+                <TimeChart
+                  key={id}
+                  title={name(id)}
+                  data={ticks.map((tick) => {
+                    const { arrivals, rejected, repeats = 0 } = tick.nodes[id]!
+                    const other = breaker ? arrivals - rejected : repeats
+                    return { second: tick.second, calls: arrivals, other }
+                  })}
+                  second={second}
+                  height={140}
+                  format={count}
+                  series={[
+                    {
+                      key: 'calls',
+                      name: breaker ? 'Sent to it' : 'Calls',
+                      color: 'var(--series-1)',
+                    },
+                    {
+                      key: 'other',
+                      name: breaker ? 'Passed on' : 'Tries again',
+                      color: 'var(--series-2)',
+                    },
+                  ]}
+                />
+              )
+            })}
+          </div>
+        </section>
+      )}
+
       <section className="flex flex-col gap-1">
         <h4 className={heading}>How busy each component is</h4>
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-3 xl:grid-cols-4">
-          {used.map(([id]) => (
+          {sized.map(([id]) => (
             <TimeChart
               key={id}
               title={name(id)}

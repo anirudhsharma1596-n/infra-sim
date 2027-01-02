@@ -7,6 +7,15 @@ import type { Call } from '../engine/logic/types.ts'
 
 const responseSchema = z.object({ status: z.number(), body: z.unknown() })
 
+const chargeSchema = z.object({
+  order: z.string().optional(),
+  amount: z.number().optional(),
+  result: z.enum(['paid', 'declined', 'repeat', 'failed']),
+  key: z.string().optional(),
+  again: z.boolean().optional(),
+  lost: z.boolean().optional(),
+})
+
 const callSchema: z.ZodType<Call> = z.lazy(() =>
   z.object({
     component: z.string(),
@@ -19,9 +28,11 @@ const callSchema: z.ZodType<Call> = z.lazy(() =>
     calls: z.array(callSchema),
     memory: z.array(z.object({ key: z.string(), hit: z.boolean() })),
     rejected: z.boolean().optional(),
+    repeat: z.boolean().optional(),
     via: z.string().optional(),
     blocked: z.boolean().optional(),
     tokens: z.number().min(0).optional(),
+    charge: chargeSchema.optional(),
   }),
 )
 
@@ -65,6 +76,11 @@ const visitSchema: z.ZodType<Visit> = z.lazy(() =>
     push: z.boolean().optional(),
     failed: z.boolean().optional(),
     tokens: z.number().min(0).optional(),
+    took: z.boolean().optional(),
+    again: z.boolean().optional(),
+    keyed: z.boolean().optional(),
+    error: z.boolean().optional(),
+    repeat: z.boolean().optional(),
   }),
 )
 
@@ -80,6 +96,12 @@ const variantSchema = z.object({
           key: z.string().optional(),
         }),
         z.object({ kind: z.literal('lookup'), group: z.string(), hit: z.boolean() }),
+        z.object({
+          kind: z.literal('chance'),
+          component: z.string(),
+          what: z.enum(['declined', 'lost']),
+          happened: z.boolean(),
+        }),
       ]),
     )
     .max(16),

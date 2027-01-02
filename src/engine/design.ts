@@ -122,6 +122,10 @@ export function connectionProblem(project: Project, from: string, to: string): s
     const behind = project.nodes.find((node) => node.id === group.to)!
     return `${sourceName} already protects ${displayName(behind)}. Use another rate limiter for something else.`
   }
+  if (source.type === 'circuit-breaker' && group) {
+    const behind = project.nodes.find((node) => node.id === group.to)!
+    return `${sourceName} already protects ${displayName(behind)}. Use another circuit breaker for something else.`
+  }
   if (source.type === 'websocket' && group) {
     const behind = project.nodes.find((node) => node.id === group.to)!
     return `${sourceName} already passes everything to ${displayName(behind)}.`

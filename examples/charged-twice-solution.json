@@ -1,0 +1,112 @@
+{
+  "version": 1,
+  "scenarioId": "payments",
+  "provider": "aws",
+  "seed": 1,
+  "nodes": [
+    {
+      "id": "users",
+      "type": "users",
+      "x": 0,
+      "y": 0,
+      "params": {
+        "aws": {},
+        "azure": {}
+      }
+    },
+    {
+      "id": "gateway",
+      "type": "api-gateway",
+      "x": 220,
+      "y": 0,
+      "params": {
+        "aws": {},
+        "azure": {}
+      },
+      "code": "async function handle(req, send, memory) {\n  return await send('lb', req)\n}\n",
+      "python": "async def handle(req, send, memory):\n    return await send('lb', req)\n"
+    },
+    {
+      "id": "lb",
+      "type": "load-balancer",
+      "x": 440,
+      "y": 0,
+      "params": {
+        "aws": {},
+        "azure": {}
+      }
+    },
+    {
+      "id": "app",
+      "type": "app-server",
+      "x": 660,
+      "y": 0,
+      "params": {
+        "aws": {
+          "instances": 2,
+          "zones": "2"
+        },
+        "azure": {}
+      },
+      "code": "async function handle(req, send, memory) {\n  if (req.path !== '/pay') return { status: 404, body: 'Not found' }\n\n  let paid\n  for (let tries = 1; tries <= 3; tries++) {\n    // The order is the key, the same on every try and every press of Pay, so\n    // the money is taken once however often this is asked.\n    const charge = { op: 'charge', order: req.order, amount: req.amount, key: req.order }\n    paid = await send('pay', charge)\n    // A yes (200) and a no (402) are both final. Anything else is tried again.\n    if (paid.status === 200 || paid.status === 402) break\n  }\n  if (paid.status !== 200) return paid\n\n  const value = { status: 'paid' }\n  const saved = await send('db', { op: 'put', key: 'order:' + req.order, value })\n  return saved.status === 200 ? { status: 200, body: { status: 'paid' } } : saved\n}\n",
+      "python": "async def handle(req, send, memory):\n    if req['path'] != '/pay':\n        return {'status': 404, 'body': 'Not found'}\n\n    paid = None\n    for tries in range(3):\n        # The order is the key, the same on every try and every press of Pay, so\n        # the money is taken once however often this is asked.\n        charge = {'op': 'charge', 'order': req['order'], 'amount': req['amount'], 'key': req['order']}\n        paid = await send('pay', charge)\n        # A yes (200) and a no (402) are both final. Anything else is tried again.\n        if paid['status'] == 200 or paid['status'] == 402:\n            break\n    if paid['status'] != 200:\n        return paid\n\n    value = {'status': 'paid'}\n    saved = await send('db', {'op': 'put', 'key': 'order:' + req['order'], 'value': value})\n    return {'status': 200, 'body': {'status': 'paid'}} if saved['status'] == 200 else saved\n"
+    },
+    {
+      "id": "db",
+      "type": "database",
+      "x": 880,
+      "y": -70,
+      "params": {
+        "aws": {},
+        "azure": {}
+      }
+    },
+    {
+      "id": "pay",
+      "type": "payment",
+      "x": 880,
+      "y": 70,
+      "params": {
+        "aws": {
+          "errorPct": 1,
+          "lostPct": 2
+        },
+        "azure": {}
+      }
+    }
+  ],
+  "edges": [
+    {
+      "from": "users",
+      "to": "gateway"
+    },
+    {
+      "from": "gateway",
+      "to": "lb"
+    },
+    {
+      "from": "lb",
+      "to": "app"
+    },
+    {
+      "from": "app",
+      "to": "db"
+    },
+    {
+      "from": "app",
+      "to": "pay"
+    }
+  ],
+  "traffic": {
+    "rps": 200,
+    "mix": {
+      "pay": 1
+    },
+    "durationS": 60,
+    "pattern": "steady",
+    "averageRps": 20
+  },
+  "failures": [],
+  "requests": [],
+  "records": ""
+}

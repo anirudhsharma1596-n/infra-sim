@@ -372,6 +372,8 @@ export const assumed = {
   cdnAtOnce: guess(1000),
   storageAtOnce: guess(500),
   balancerAtOnce: guess(10_000),
+  /** What a payment company takes, and how many it has in hand at once. */
+  paymentsPerS: guess(5000),
   /** In two zones, so that losing one doesn't stop it. */
   limiterServers: guess(2),
   queueLength: guess(1000),

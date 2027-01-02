@@ -118,6 +118,14 @@ const asked = (type: ComponentType) => type === 'queue' || type === 'stream'
  * or a queue or a stream, which only give work to a server that asks. Null if
  * some caller is neither.
  */
+/** What calls a component. A circuit breaker is part of whatever calls it. */
+function callersOf(project: Project, id: string): ProjectNode[] {
+  return project.edges
+    .filter((edge) => edge.to === id)
+    .map((edge) => project.nodes.find((node) => node.id === edge.from)!)
+    .flatMap((node) => (node.type === 'circuit-breaker' ? callersOf(project, node.id) : [node]))
+}
+
 function balancerFor(project: Project, id: string) {
   const callers = project.edges
     .filter((edge) => edge.to === id)
@@ -403,6 +411,22 @@ const builders: Record<ProjectNode['type'], Builder> = {
     ],
   }),
 
+  'circuit-breaker': (values) => ({
+    // Code inside the server that calls: no time of its own to speak of, and
+    // nothing more to pay for or to be promised.
+    model: {
+      kind: 'breaker',
+      failShare: (values.failPct as number) / 100,
+      openS: values.openS as number,
+      probes: values.probes as number,
+      serviceMs: 0,
+      spread: 0,
+    },
+    charges: [],
+    promise: null,
+    numbers: [took(serviceMs['circuit-breaker'])],
+  }),
+
   'rate-limiter': (values) => {
     const type = ec2Types['t3.small']
     const servers = assumed.limiterServers.value
@@ -634,9 +658,7 @@ const builders: Record<ProjectNode['type'], Builder> = {
       Math.floor((type.memoryGiB.value * 1024 ** 3) / rds.bytesPerConnection.value),
     )
     const writeMs = assumed.postgresWriteMs.value + (standby ? assumed.replicationMs.value : 0)
-    const callers = project.edges
-      .filter((edge) => edge.to === node.id)
-      .map((edge) => project.nodes.find((other) => other.id === edge.from)!)
+    const callers = callersOf(project, node.id)
       .filter((caller) => caller.type === 'app-server')
       .map((caller) => caller.id)
     const promise = standby ? sla.rdsTwoZones : sla.rdsOneZone
@@ -1059,13 +1081,34 @@ const builders: Record<ProjectNode['type'], Builder> = {
     }
   },
 
-  // Another company's service: nothing to size, and no price of AWS's.
-  payment: () => ({
-    model: pool('payment', 10_000, 0.3, { queueMax: 10_000 }),
-    charges: [],
-    promise: null,
-    numbers: [took(serviceMs.payment)],
-  }),
+  // Another company's service: nothing of yours to size, and no price of AWS's.
+  payment: (values) => {
+    const answerMs = values.answerMs as number
+    const limit = values.rateLimit as number
+    const share = (percent: unknown) => (percent as number) / 100
+    return {
+      model: {
+        kind: 'pool',
+        instances: 1,
+        // Enough in hand at once that the limit is what gives out first.
+        servers: Math.max(10_000, Math.ceil((2 * limit * answerMs) / 1000)),
+        serviceMs: answerMs,
+        spread: 0.3,
+        queueMax: assumed.queueLength.value,
+        memoryItems: 0,
+        maxRps: limit,
+        failShare: share(values.errorPct),
+        declineShare: share(values.declinePct),
+        lostShare: share(values.lostPct),
+      },
+      charges: [],
+      promise: null,
+      numbers: [
+        took(serviceMs.payment),
+        numbered('Payments a second it takes', assumed.paymentsPerS),
+      ],
+    }
+  },
 
   'email-sms': () => ({
     model: pool('email-sms', 10_000, 0.3, { queueMax: 10_000 }),

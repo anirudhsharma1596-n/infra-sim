@@ -247,3 +247,62 @@ test('a chat sends each message to the room, up to the WebSocket’s quota', asy
   await expect(results(page)).toContainText('Send a message')
   await expect(node(page, 'socket')).toContainText('overloaded')
 })
+
+test('a payment whose answer is lost charges some customers twice', async ({ page }) => {
+  await open(page, 'Online shop')
+  await expect(details(page)).toContainText('Build an online shop')
+  await openAnswer(page, 'shop-solution.json', 9)
+  await expect(page.getByText('8 of 8 passed')).toBeVisible()
+  await expect(page.getByTestId('test-order').getByTestId('charges')).toContainText('paid')
+
+  await tab(page, 'Load')
+  await runLoad(page)
+  await expect(page.getByTestId('payments')).toContainText('none charged twice')
+
+  await set(page, 'pay', 'Answers lost (%)', '100')
+  await tab(page, 'Tests')
+  await page.getByRole('button', { name: 'Run tests' }).click()
+  await expect(page.getByTestId('test-order').getByTestId('charges')).toContainText(
+    'the answer was lost',
+  )
+  await expect(page.getByText('so the tests may come out differently')).toBeVisible()
+
+  await set(page, 'pay', 'Answers lost (%)', '20')
+  await tab(page, 'Load')
+  await runLoad(page)
+  await expect(
+    page.getByText(/Every request meets its target, but [\d,]+ customers were charged twice/),
+  ).toBeVisible()
+})
+
+test('the checkout charges twice until each order has a key of its own', async ({ page }) => {
+  await open(page, 'Charged twice')
+  await expect(details(page)).toContainText('customers say they have paid twice')
+  await expect(nodes(page)).toHaveCount(5)
+  const lost = page.getByTestId('test-lost')
+
+  await page.getByRole('button', { name: 'Run tests' }).click()
+  await expect(page.getByText('4 of 7 passed')).toBeVisible()
+  await expect(lost).toContainText('The customer was charged 2 times for one order.')
+  await expect(lost.getByTestId('charges')).toContainText('charged again')
+
+  await tab(page, 'Load')
+  await runLoad(page)
+  await expect(
+    page.getByText(/✗ Every request meets its target, but [\d,]+ customers were charged twice/),
+  ).toBeVisible()
+  // The company failing now and then is shown as a warning, not a fault of yours.
+  await expect(node(page, 'pay')).toContainText(/▲ failing \d+\/s/)
+
+  await openAnswer(page, 'charged-twice-solution.json', 6)
+  await expect(page.getByText('7 of 7 passed')).toBeVisible()
+  await expect(lost.getByTestId('charges')).toContainText('same key, nothing new taken')
+
+  await tab(page, 'Load')
+  await runLoad(page)
+  await expect(page.getByText('✓ Meets every target')).toBeVisible()
+  await expect(page.getByTestId('payments')).toContainText('none charged twice')
+
+  await page.getByRole('button', { name: 'Check my stars' }).click()
+  await expect(details(page).getByRole('heading', { name: '3 of 3 stars' })).toBeVisible()
+})

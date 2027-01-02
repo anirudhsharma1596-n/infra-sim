@@ -535,7 +535,8 @@ export function createConditions(input: LoadInput) {
           states.set(id, fleetState(id, model, second, factor))
         } else {
           states.set(id, {
-            lost: down ? 1 : 0,
+            // A payment provider also fails some of what reaches it.
+            lost: down ? 1 : (model.failShare ?? 0),
             serviceMs,
             lanes: down
               ? []

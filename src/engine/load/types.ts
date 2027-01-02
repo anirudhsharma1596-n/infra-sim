@@ -5,6 +5,7 @@ import type { ComponentType } from '../../catalog/types.ts'
 import type { CodeError, LogicRequest, ScenarioData } from '../logic/types.ts'
 import type { Charge, CostReport } from '../cost/cost.ts'
 import type { NetworkRules } from '../network.ts'
+import type { BreakerRule, Phase } from './breaker.ts'
 import type { LimiterRule } from './limiter.ts'
 import type { Failure, Project, ProjectEdge } from '../project.ts'
 
@@ -35,12 +36,24 @@ export interface Visit {
   tokens?: number
   /** A consumer that didn't manage a message, which therefore stays queued. */
   failed?: boolean
+  /** A payment provider: money was taken on this call. */
+  took?: boolean
+  /** Money had already been taken for that order. */
+  again?: boolean
+  /** The charge carried a key, so trying again takes nothing more. */
+  keyed?: boolean
+  /** Answered with a failure, which is what a circuit breaker counts. */
+  error?: boolean
+  /** A second try, or something a second try led to. */
+  repeat?: boolean
 }
 
 /** Something that can go either way, and so splits a request's path. */
 export type Decision =
   | { kind: 'call'; component: string; side: Side; ok: boolean; key?: string }
   | { kind: 'lookup'; group: string; hit: boolean }
+  /** A payment provider declining a card, or losing its answer. */
+  | { kind: 'chance'; component: string; what: 'declined' | 'lost'; happened: boolean }
 
 export interface Variant {
   decisions: Decision[]
@@ -93,6 +106,8 @@ export interface ScenarioLoad {
   maxErrorRate: number
   /** Where work done after the answer is a target too: how long a message may wait. */
   maxQueueWaitS?: number
+  /** Charging a customer twice misses the target, however quick the answers. */
+  chargesOnce?: boolean
   /** Cost tokens by what the code sends a model, not by the model's setting. */
   countsTokens?: boolean
   /** How long a user waits before giving up, if not the usual time. */
@@ -145,6 +160,10 @@ export type NodeModel =
       memoryItems: number
       /** Requests a second the provider allows. The rest are turned away. */
       maxRps?: number
+      /** A payment provider: how often it fails, declines or loses an answer. */
+      failShare?: number
+      declineShare?: number
+      lostShare?: number
       /** Gives up when what it calls takes longer. */
       timeoutMs?: number
       /** The longest a CDN keeps an item. */
@@ -197,6 +216,8 @@ export type NodeModel =
       serviceMs: number
       spread: number
     }
+  /** A circuit breaker, which stops calls to what keeps failing. */
+  | ({ kind: 'breaker'; serviceMs: number; spread: number } & BreakerRule)
   /** A rate limiter of your own, deciding what reaches what is behind it. */
   | ({ kind: 'limiter'; serviceMs: number; spread: number } & LimiterRule)
   | {
@@ -350,6 +371,10 @@ export interface NodeTick {
   oldestS?: number
   /** A rate limiter: being over 100% means it is holding requests back. */
   limit?: boolean
+  /** Calls a second that ask again for what has just failed. */
+  repeats?: number
+  /** A circuit breaker: whether it was letting calls through. */
+  breaker?: Phase
 }
 
 export interface Tick extends Latency {
@@ -362,6 +387,17 @@ export interface Tick extends Latency {
   nodes: Record<string, NodeTick>
   /** How each kind of request did in this second alone. */
   types?: Record<string, SecondSummary>
+  /** What became of the money taken for what arrived this second. */
+  payments?: Payments
+}
+
+export interface Payments {
+  /** Customers who were charged. */
+  charged: number
+  /** Of those, how many were charged more than once. */
+  twice: number
+  /** Of those, how many were answered with an error. */
+  toldFailed: number
 }
 
 export interface SecondSummary {
