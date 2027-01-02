@@ -6,6 +6,7 @@ export const componentTypes = [
   'cdn',
   'load-balancer',
   'rate-limiter',
+  'circuit-breaker',
   'websocket',
   'app-server',
   'cache',

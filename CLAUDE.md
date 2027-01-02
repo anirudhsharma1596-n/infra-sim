@@ -82,8 +82,8 @@ AI models are simulated with scripted answers: no API key, no cost, the same res
   border shows how it is coping under load.
 - The app starts on the Problems page (`#/`, and anything it doesn't know). The screen is in the
   address: canvases `#/streaming`, `#/shortener`, `#/shop`, `#/orders`, `#/tickets`, `#/clicks`,
-  `#/livechat`, `#/chatbot`,
-  `#/blank`, labs `#/lab/<id>`.
+  `#/payments`, `#/livechat`,
+  `#/chatbot`, `#/blank`, labs `#/lab/<id>`.
 - Only canvases have the menu of boxes, one line each. The way back is "Problems" or the title
   in the header. Browser tests move between screens with `open` in `tests/e2e/open.ts`.
 - A lab is: a `defineLab` in `src/engine/labs` (what the code is asked and how it is judged,
@@ -115,6 +115,13 @@ AI models are simulated with scripted answers: no API key, no cost, the same res
   boxes only; Goals and Help on the right, a new top bar, coloured tabs and buttons; the bottom
   panel closed until needed, resizable panels, and results first on the Load tab. Nothing further
   is agreed.
+- Planned with the user on 2027-01-02, one step at a time:
+  1. A payment provider you can play with. **Done 2027-01-02.**
+  2. A "Charged twice" problem (retries and idempotency keys). **Done 2027-01-02.**
+  3. Retries that hurt, and a circuit breaker box. **Done 2027-01-02.** That finishes the plan:
+     nothing further is agreed.
+  Left out: waiting between tries, users pressing again by themselves, and the provider calling
+  back later.
 - Left out of step 4: Raft and other consensus, running your sharding or rate-limit code inside
   boxes, and Azure.
 - The Rate limiter box with four types is done (2027-01-02).
@@ -182,9 +189,10 @@ AI models are simulated with scripted answers: no API key, no cost, the same res
   the one before (agreed 2027-01-01).
 - The rules are `src/engine/stars.ts` (`judgeStars`); `store/starsStore.ts` gives it the sandbox
   and the load worker.
-- `judgedProject` swaps in the challenge's own traffic, no failures, and the defaults for
-  `fixedSettings` (answer time, reply length, data size and the like), so they can't be dialled
-  down to earn a star. A new setting of that kind must be added there.
+- `judgedProject` swaps in the challenge's own traffic, no failures, and for `fixedSettings`
+  (answer time, reply length, data size and the like) what the challenge's starting design says,
+  or else the defaults, so they can't be dialled down to earn a star. A new setting of that kind
+  must be added there.
 - The zone is lost at 30 s and stays lost. Seconds from 150 on are judged, each zone in turn.
   Auto Scaling is too slow (about 3 min, an estimate), so the spare servers must be running.
 - Budgets are made up: about 15% over the worked answer. In streaming, the CDN and the LLM are
@@ -264,6 +272,65 @@ AI models are simulated with scripted answers: no API key, no cost, the same res
   target for the second and third stars, and the Load tab says so.
 - Not modelled: SNS retries, filtering, message envelopes, FIFO topics, data transfer.
 - Estimates: time to publish (15 ms) and to send an email or text (500 ms).
+
+## How the payment provider works
+
+- `payment` (id `pay`) is another company's, so its numbers are estimates. Settings: time to
+  answer, cards declined, payments that fail, answers lost (all three in %, 0 by default) and
+  payments a second allowed (5,000). Stars use what the challenge starts with
+  (`fixedSettings`).
+- Code sends `{ op: 'charge', order, amount, key }`. Declined is 402 `{ paid: false }`, failed is
+  503 and takes nothing, a lost answer is 504 but the money is taken. The same `key` again is
+  answered without taking more (that answer can be lost too); a key reused for another order or
+  amount is 409. The logic is `engine/logic/payment.ts`.
+- Tests list every charge under each result, and mark an order charged again. Without an `order`
+  only a second go in the same request can be told. A test may script the provider
+  (`test.provider`: declines, or what becomes of the first charges), and then the box's shares
+  don't count. Other tests expect every payment to be taken; the Tests tab says so when it isn't.
+- In load runs a profile forces each decline and lost answer, as it does hits and misses. A card
+  declined and passed on as 402 is not an error. The results count customers charged, charged
+  twice, and charged but told it failed. A message that isn't managed is counted as tried until
+  it is, so without a key it is charged again.
+- In load runs each request is a customer of its own, so two requests for one order (Pay pressed
+  twice) are only seen in tests. Also not modelled: a lost answer taking longer than others (a
+  timeout), waiting between tries, and the provider calling back.
+
+## How "Charged twice" works
+
+- `scenarios/payments` (id `payments`) starts wired: users, API gateway, app server, database and
+  payment provider. The checkout tries three times with no key, so it asks again after a "no"
+  and takes money twice (tests 2, 4 and 5 fail).
+- The worked answer sends the order as the key, stops at 200 or 402, and adds a load balancer
+  and a second zone. A key made from the user, or a new one for each try, fails a test.
+- Its payment box starts at 1% failing and 2% lost (made up). The load test uses the box; all
+  seven tests script the provider themselves.
+- `ScenarioLoad.chargesOnce` makes any double charge a missed target, for the Load tab and the
+  second star. The coach reports double charges on any design.
+- A payment box that fails some calls shows an amber "failing", not red.
+- Pay pressed twice is only in the tests (two requests `together`).
+
+## How retries and the circuit breaker work
+
+- A try is the same message sent again to the same box, by the same code, after an answer of 500
+  or more, 429 or 402. A new payment key still counts. The profile marks it (`Visit.repeat`,
+  with everything below it), `NodeTick.repeats` counts them, and the Load tab shows tries per
+  call. Queues giving a message out again are not counted.
+- `circuit-breaker` (idPrefix `breaker`) is code inside the server that calls, not a box you
+  run: no cost, no AWS promise, no time, and `network.ts` treats it as part of its caller. It has
+  one arrow out. Code sends to `breaker` instead of the box behind it.
+- The load maths is `engine/load/breaker.ts`, a step a second: it opens after a second in which
+  the share of calls it let through that failed (500 or more, or 429) reaches the setting, stays
+  open, then lets a few a second through, and closes if they work. Open answers 503 at once.
+- It has to be a box: a breaker in the learner's code would pass the tests, but a load run can't
+  follow what code remembers over time. In tests it only passes calls on.
+- One answer, open or not, serves all of a request's calls, so retries add one path, not many.
+- A breaker doesn't make failing requests succeed. It spares what is behind it, and the errors
+  are the same for the user.
+- In load runs a message that fails is tried again at once, so behind a queue an open breaker
+  can show it refusing far more than users send. At AWS the message would wait first.
+- Not modelled: a timeout on slow calls opening it, a breaker per server (here they share one),
+  and waiting between tries.
+- Defaults (50%, 10 s, 5 calls a second) are design choices, so stars don't fix them.
 
 ## How Kafka works
 
@@ -386,8 +453,8 @@ AI models are simulated with scripted answers: no API key, no cost, the same res
 
 ## How the coach works
 
-- `engine/coach.ts` finds the problems: failed tests, a box no request reaches, overload, a missed
-  target, messages piling up, and as risks a nearly full box, one zone, a rarely used cache and
+- `engine/coach.ts` finds the problems: failed tests, customers charged twice, a box no request
+  reaches, overload, a missed target, messages piling up, and as risks a nearly full box, one zone, a rarely used cache and
   risky settings. It uses only test and load results that match the design, and no live run.
 - `coach/explain.ts` is what the model is asked, about the first six findings. It is given the
   challenge's notes, without which it suggested things that can't pass here. Code sent is capped,

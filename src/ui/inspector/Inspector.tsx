@@ -160,7 +160,8 @@ function Help() {
             <li>Press “Check my stars” at the top. Each star needs the one before it.</li>
             <li>The problem’s own traffic is used, not the Load tab’s.</li>
             <li>
-              Settings that aren’t design choices, such as data sizes, count at their defaults.
+              Settings that aren’t design choices, such as data sizes, count as the problem starts
+              them.
             </li>
             <li>The solution opens after your first check.</li>
           </ul>
@@ -290,7 +291,13 @@ function LoadNumbers({ node }: { node: ProjectNode }) {
   return (
     <section className="flex flex-col gap-1">
       <h3 className={heading}>Load test</h3>
-      {load && (
+      {load?.breaker && (
+        <p>
+          At second {second}: {load.breaker}, {count(load.arrivals)} calls/s sent to it,{' '}
+          {count(load.rejected)} of them refused.
+        </p>
+      )}
+      {load && !load.breaker && (
         <p>
           At second {second}: {count(load.arrivals)} requests/s arriving,{' '}
           {Math.round(load.utilisation * 100)}% busy, {count(load.queue)} waiting,{' '}

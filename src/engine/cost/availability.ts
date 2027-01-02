@@ -40,6 +40,9 @@ export function availability(
       for (const decision of variant.decisions) {
         if (decision.kind === 'call') {
           if (decision.ok === down.has(decision.component)) share = 0
+        } else if (decision.kind === 'chance') {
+          // A card that is declined is no part of what AWS promises.
+          if (decision.happened) share = 0
         } else {
           const hit = hits.get(decision.group) ?? 0
           share *= decision.hit ? hit : 1 - hit

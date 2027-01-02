@@ -123,12 +123,6 @@ const emailAndSms: BuiltIn = (message) => {
     : usage('email-sms')
 }
 
-/** Takes the money, whatever the amount. */
-const paymentProvider: BuiltIn = (message) => {
-  const { op } = (message ?? {}) as Message
-  return op === 'charge' ? ok({ paid: true }) : usage('payment')
-}
-
 /** What the vector database holds before anything is put in it. */
 const PASSAGES = [
   'Orders leave our warehouse within two working days.',
@@ -208,7 +202,6 @@ export function createBuiltIn(
   if (type === 'cache') return store(type, {})
   if (type === 'queue' || type === 'notifications') return accepts(type)
   if (type === 'email-sms') return emailAndSms
-  if (type === 'payment') return paymentProvider
   if (type === 'embedding-model') return embeddingModel(options)
   if (type === 'vector-db') return vectorDatabase()
   return languageModel(data, options)

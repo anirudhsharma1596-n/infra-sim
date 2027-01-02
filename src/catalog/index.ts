@@ -4,6 +4,7 @@ import { apiGateway } from './apiGateway.ts'
 import { appServer } from './appServer.ts'
 import { cache } from './cache.ts'
 import { cdn } from './cdn.ts'
+import { circuitBreaker } from './circuitBreaker.ts'
 import { database } from './database.ts'
 import { cassandra, mongodb, postgres } from './databases.ts'
 import { loadBalancer } from './loadBalancer.ts'
@@ -20,6 +21,7 @@ export const components: Record<ComponentType, ComponentDef> = {
   cdn,
   'load-balancer': loadBalancer,
   'rate-limiter': rateLimiter,
+  'circuit-breaker': circuitBreaker,
   websocket,
   'app-server': appServer,
   cache,

@@ -7,6 +7,7 @@ import { hash } from '../hash.ts'
 import type { Project } from '../project.ts'
 import { createRng } from '../rng.ts'
 import { findBottleneck, type Peak, type Refusal, type Slow } from './bottleneck.ts'
+import { afterSecond, atSecond, initialBreaker, lets, type BreakerState } from './breaker.ts'
 import { partsOf } from './cluster.ts'
 import { createConditions, type Lane, type State } from './conditions.ts'
 import { hitRatios, type KeyTraffic } from './hitRatio.ts'
@@ -20,6 +21,7 @@ import type {
   LoadResult,
   NodeModel,
   NodeTick,
+  Payments,
   SecondSummary,
   Side,
   Tick,
@@ -100,6 +102,7 @@ function countVisits(visits: Visit[], partOf: PartOf, holding: ReadonlySet<strin
     // A call the NAT gateway dropped never reaches the other side.
     if (!visit.blocked) {
       count(keyOf(visit.component, visit.side, partOf(visit.component, visit.key)), behind)
+      if (visit.repeat) count(`repeat:${visit.component}`, behind)
     }
     const below = holding.has(visit.component) ? [...behind, visit.component] : behind
     if (!visit.later) visit.stages.forEach((stage) => stage.forEach((child) => walk(child, below)))
@@ -110,6 +113,68 @@ function countVisits(visits: Visit[], partOf: PartOf, holding: ReadonlySet<strin
 
 /** Users itself is the source, not a visit. */
 const called = (root: Visit) => root.stages.flat()
+
+/** What one go at some work did with money: the request, or one message. */
+interface Money {
+  took: boolean
+  again: boolean
+  /** Every charge that took money carried a key. */
+  keyed: boolean
+}
+
+/** What these visits took. What waits on a queue is counted apart. */
+function moneyOf(visits: Visit[]): Money {
+  const money = { took: false, again: false, keyed: true }
+  const walk = (visit: Visit) => {
+    if (visit.took) {
+      money.took = true
+      if (visit.again) money.again = true
+      if (!visit.keyed) money.keyed = false
+    }
+    if (!visit.later) visit.stages.forEach((stage) => stage.forEach(walk))
+  }
+  visits.forEach(walk)
+  return money
+}
+
+/**
+ * For one message, how likely it is that money is taken at all, and that it is
+ * taken twice. A message that isn't managed is tried again until it is, and
+ * without a key a new try takes the money again.
+ */
+function afterRetries(attempts: { money: Money; ok: boolean; weight: number }[]) {
+  const total = sum(attempts.map((item) => item.weight))
+  const share = (test: (item: (typeof attempts)[number]) => boolean) =>
+    sum(attempts.filter(test).map((item) => item.weight)) / total
+
+  /** Tries that fail having taken nothing, and so lead to the same again. */
+  const nothing = share((item) => !item.ok && !item.money.took)
+  if (total <= 0 || nothing >= 1) return { charged: 0, twice: 0 }
+  const charged = share((item) => item.money.took) / (1 - nothing)
+  const atOnce = share((item) => item.money.again)
+  const andAgain = share(
+    (item) => !item.ok && item.money.took && !item.money.again && !item.money.keyed,
+  )
+  return { charged, twice: (atOnce + andAgain * charged) / (1 - nothing) }
+}
+
+/** A call a circuit breaker let through, and whether it came to a bad end. */
+interface Through {
+  breaker: string
+  failed: boolean
+}
+
+function letThrough(visits: Visit[], models: Record<string, NodeModel>): Through[] {
+  const seen: Through[] = []
+  const walk = (visit: Visit) => {
+    if (models[visit.component]?.kind === 'breaker' && !visit.rejected) {
+      seen.push({ breaker: visit.component, failed: !!visit.error })
+    }
+    if (!visit.later) visit.stages.forEach((stage) => stage.forEach(walk))
+  }
+  visits.forEach(walk)
+  return seen
+}
 
 /** One message a path leaves on a queue or a stream, and what handling it takes. */
 interface Job {
@@ -126,6 +191,7 @@ interface Job {
   depth: number
   ok: boolean
   counts: Counted[]
+  through: Through[]
 }
 
 function jobsOf(
@@ -151,6 +217,7 @@ function jobsOf(
         depth,
         ok: !consumer.failed && !consumer.rejected,
         counts: countVisits([consumer], partOf, holding),
+        through: letThrough([consumer], models),
       })
       walk(consumer, depth + 1)
     }
@@ -159,12 +226,16 @@ function jobsOf(
   return jobs
 }
 
+/** How often a payment provider declines a card or loses an answer. */
+type Chance = (component: string, what: 'declined' | 'lost') => number
+
 /** The share of each variant, given what gets turned away and what hits. */
 function shares(
   variants: Variant[],
   rejects: Map<string, number>,
   hits: Map<string, number>,
   partOf: PartOf,
+  chance: Chance,
 ): number[] {
   const result = variants.map((variant) => {
     let share = 1
@@ -173,6 +244,9 @@ function shares(
         const part = partOf(decision.component, decision.key)
         const rejected = rejects.get(keyOf(decision.component, decision.side, part)) ?? 0
         share *= decision.ok ? 1 - rejected : rejected
+      } else if (decision.kind === 'chance') {
+        const often = chance(decision.component, decision.what)
+        share *= decision.happened ? often : 1 - often
       } else {
         const hit = hits.get(decision.group) ?? 0
         share *= decision.hit ? hit : 1 - hit
@@ -196,11 +270,16 @@ export function runLoad(input: LoadInput): LoadResult {
     const parts = partsOf(model.topology)
     return parts > 1 ? hash(key) % parts : undefined
   }
+  const chance: Chance = (component, what) => {
+    const model = models[component]
+    if (model?.kind !== 'pool') return 0
+    return (what === 'declined' ? model.declineShare : model.lostShare) ?? 0
+  }
   const variantShares = (
     variants: Variant[],
     rejects: Map<string, number>,
     hits: Map<string, number>,
-  ) => shares(variants, rejects, hits, partOf)
+  ) => shares(variants, rejects, hits, partOf, chance)
 
   /** Leaky buckets: what they send on is not what has just arrived. */
   const holding = new Set(
@@ -212,6 +291,8 @@ export function runLoad(input: LoadInput): LoadResult {
   let flows = new Map<string, number>()
   /** What each limiter remembers from the second before. */
   let limiters = new Map<string, LimiterState>()
+  /** Whether each circuit breaker is letting calls through. */
+  const breakers = new Map<string, BreakerState>()
 
   const mixTotal = profiles.reduce((sum, item) => sum + (traffic.mix[item.name] ?? 0), 0)
   const types = profiles.map((profile) => ({
@@ -219,6 +300,8 @@ export function runLoad(input: LoadInput): LoadResult {
     share: mixTotal ? (traffic.mix[profile.name] ?? 0) / mixTotal : 0,
     visits: profile.variants.map((variant) => countVisits(called(variant.root), partOf, holding)),
     jobs: profile.variants.map((variant) => jobsOf(variant.root, partOf, holding, models)),
+    money: profile.variants.map((variant) => moneyOf(called(variant.root))),
+    through: profile.variants.map((variant) => letThrough(called(variant.root), models)),
     histogram: new Histogram(),
     offered: 0,
     errors: 0,
@@ -231,6 +314,39 @@ export function runLoad(input: LoadInput): LoadResult {
 
   const conditions = createConditions(input)
 
+  /** Whether any path takes money, so that it is worth counting. */
+  const takesMoney = types.some(
+    ({ money, jobs }) =>
+      money.some((item) => item.took) ||
+      jobs.flat().some((job) => moneyOf([job.consumer]).took),
+  )
+
+  /** What becomes of the money taken for what arrives in one second. */
+  function paymentsFor(rate: number, parts: number[][], arrivals: Map<string, number>): Payments {
+    const result = { charged: 0, twice: 0, toldFailed: 0 }
+    types.forEach(({ share, money, profile }, t) => {
+      parts[t]!.forEach((part, v) => {
+        const requests = rate * share * part
+        if (money[v]!.took) result.charged += requests
+        if (money[v]!.again) result.twice += requests
+        if (money[v]!.took && !profile.variants[v]!.ok) result.toldFailed += requests
+      })
+    })
+    // Money taken for messages: each is tried until it is managed.
+    for (const queue of queues) {
+      const attempts = messagesOn(queue, parts).map(({ job, weight }) => ({
+        money: moneyOf([job.consumer]),
+        ok: job.ok,
+        weight,
+      }))
+      const messages = putOn(inboxes.get(queue)!.component, arrivals, rejects)
+      const { charged, twice } = afterRetries(attempts)
+      result.charged += messages * charged
+      result.twice += messages * twice
+    }
+    return result
+  }
+
   /** How long one run of each function took on average, the second before. */
   const runMs = new Map<string, number>()
 
@@ -242,6 +358,10 @@ export function runLoad(input: LoadInput): LoadResult {
     return model.serviceMs
   }
 
+  /** The wire between two components. A call to a breaker never leaves its server. */
+  const hopTo = (from: string, to: string) =>
+    models[to]?.kind === 'breaker' ? 0 : hopMs + crossing(from, to)
+
   /** The time a visit takes with no queues: itself, then each stage's slowest call. */
   function nominalMs(visit: Visit): number {
     if (visit.rejected) return 0
@@ -251,9 +371,7 @@ export function runLoad(input: LoadInput): LoadResult {
       (total, stage) =>
         total +
         Math.max(
-          ...stage.map(
-            (child) => 2 * (hopMs + crossing(visit.component, child.component)) + nominalMs(child),
-          ),
+          ...stage.map((child) => 2 * hopTo(visit.component, child.component) + nominalMs(child)),
         ),
       ownMs(visit),
     )
@@ -333,6 +451,49 @@ export function runLoad(input: LoadInput): LoadResult {
         ),
       ),
     )
+  }
+
+  /** Moves each breaker on, going by the calls it let through this second. */
+  function moveBreakers(rate: number, parts: number[][], arrivals: Map<string, number>) {
+    const seen = new Map<string, { passed: number; failed: number }>()
+    const note = (calls: Through[], times: number) => {
+      for (const { breaker, failed } of calls) {
+        const total = seen.get(breaker) ?? { passed: 0, failed: 0 }
+        total.passed += times
+        if (failed) total.failed += times
+        seen.set(breaker, total)
+      }
+    }
+    types.forEach(({ share, through }, t) => {
+      parts[t]!.forEach((part, v) => note(through[v]!, rate * share * part))
+    })
+    for (const queue of queues) {
+      const { component } = inboxes.get(queue)!
+      const flow = flowOf(queue, putOn(component, arrivals, rejects), parts)
+      for (const { job, weight } of flow.messages) {
+        note(job.through, (flow.attempted * weight) / flow.total)
+      }
+    }
+
+    for (const [id, model] of Object.entries(models)) {
+      if (model.kind !== 'breaker') continue
+      const before = breakers.get(id)!
+      const calls = seen.get(id) ?? { passed: 0, failed: 0 }
+      const after = afterSecond(model, before, calls, second)
+      breakers.set(id, after)
+      // Trying again and finding it still down isn't news.
+      if (before.phase === 'closed' && after.phase === 'open') {
+        conditions.events.push({
+          second,
+          text: `${name(id)} opened: ${Math.round((100 * calls.failed) / calls.passed)}% of the calls it let through failed. It stops calling for ${model.openS} s.`,
+        })
+      } else if (before.phase === 'half-open' && after.phase === 'closed') {
+        conditions.events.push({
+          second,
+          text: `${name(id)} closed: the calls it tried worked, so it lets everything through again.`,
+        })
+      }
+    }
   }
 
   /** What a queue's consumer gets through in one second. */
@@ -491,6 +652,21 @@ export function runLoad(input: LoadInput): LoadResult {
         reaching: spread,
         lanes: [],
         limiter: { passed, state: after },
+      }
+    }
+
+    if (model.kind === 'breaker') {
+      const state = breakers.get(id)!
+      const passed = lets(model, state, spread)
+      return {
+        asked: spread,
+        rejected: spread - passed,
+        // An open one refuses whatever comes, even before anything has.
+        share: spread > 0 ? 1 - passed / spread : state.phase === 'open' ? 1 : 0,
+        parts: [],
+        capacity: Infinity,
+        reaching: spread,
+        lanes: [],
       }
     }
 
@@ -706,6 +882,10 @@ export function runLoad(input: LoadInput): LoadResult {
     const set = settings.findLast((change) => change.atS <= second)
     const rate = set ? set.rps : rateAt(traffic, second)
     states = conditions.at(second, (id) => lastArrivals.get(keyOf(id, 'read')) ?? 0)
+    for (const [id, model] of Object.entries(models)) {
+      if (model.kind !== 'breaker') continue
+      breakers.set(id, atSecond(model, breakers.get(id) ?? initialBreaker, second))
+    }
     const arrivals = settledArrivals(rate)
     lastArrivals = arrivals
 
@@ -755,6 +935,12 @@ export function runLoad(input: LoadInput): LoadResult {
           }
         }
 
+        if (model.kind === 'breaker') {
+          // It has no size, so it is never busy.
+          node.breaker = breakers.get(id)!.phase
+          continue
+        }
+
         // The busiest queue speaks for the component.
         let busiest: Pick<Peak, 'arrivals' | 'capacity' | 'isSlow' | 'isHot'> = {
           arrivals: reaching,
@@ -802,6 +988,7 @@ export function runLoad(input: LoadInput): LoadResult {
     }
 
     const parts = partsFor(rejects, hits)
+    moveBreakers(rate, parts, arrivals)
     for (const id of queues) {
       const { component } = inboxes.get(id)!
       const tick = advanceQueue(id, putOn(component, arrivals, rejects), parts)
@@ -821,6 +1008,10 @@ export function runLoad(input: LoadInput): LoadResult {
       if (model.kind === 'queue') {
         nodes[id] ??= { arrivals: 0, utilisation: 0, queue: 0, rejected: 0, oldestS: 0 }
       }
+    }
+    for (const [id, node] of Object.entries(nodes)) {
+      const repeats = arrivals.get(`repeat:${id}`)
+      if (repeats) node.repeats = repeats
     }
 
     // Journeys, using this second's rejections.
@@ -882,6 +1073,7 @@ export function runLoad(input: LoadInput): LoadResult {
       ...tickLatency.latency(),
       nodes,
       types: tickTypes,
+      ...(takesMoney && { payments: paymentsFor(rate, parts, arrivals) }),
     })
     if (rate >= busiest.rate) busiest = { rate, hits }
   }
@@ -938,7 +1130,7 @@ export function runLoad(input: LoadInput): LoadResult {
     for (const stage of visit.later || visit.push ? [] : visit.stages) {
       let longest = 0
       for (const child of stage) {
-        const hop = hopMs + crossing(visit.component, child.component)
+        const hop = hopTo(visit.component, child.component)
         longest = Math.max(longest, 2 * hop + journey(child, queues, spent))
       }
       below += longest

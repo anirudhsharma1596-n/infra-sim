@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { referenceProject as orders } from '../../src/scenarios/orders/solution.ts'
+import { referenceProject as payments } from '../../src/scenarios/payments/solution.ts'
 import { referenceProject as tickets } from '../../src/scenarios/tickets/solution.ts'
 import { referenceProject as clicks } from '../../src/scenarios/clicks/solution.ts'
 import { referenceProject as livechat } from '../../src/scenarios/livechat/solution.ts'
@@ -42,6 +43,7 @@ describe('readProjectFile', () => {
     ['shop', shop],
     ['order-placed', orders],
     ['tickets-oversold', tickets],
+    ['charged-twice', payments],
     ['track-every-click', clicks],
     ['live-chat', livechat],
     ['chatbot', chatbot],

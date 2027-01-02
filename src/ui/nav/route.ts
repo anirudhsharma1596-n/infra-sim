@@ -13,6 +13,7 @@ const addresses: Record<Route, string> = {
   shop: '#/shop',
   orders: '#/orders',
   tickets: '#/tickets',
+  payments: '#/payments',
   clicks: '#/clicks',
   livechat: '#/livechat',
   chatbot: '#/chatbot',

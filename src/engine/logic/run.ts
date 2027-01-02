@@ -5,8 +5,10 @@ import { hopMs, serviceMs } from '../../catalog/facts/latency.ts'
 import { components } from '../../catalog/index.ts'
 import { isDatabase, sideOf, type ComponentType } from '../../catalog/types.ts'
 import { route } from '../network.ts'
+import { createRng, type Rng } from '../rng.ts'
 import { createBuiltIn, tokensOf, type BuiltIn } from './builtins.ts'
 import { describeError, plain, SimError } from './errors.ts'
+import { chargeOf, createProvider, orderOf, type Happens, type Provider } from './payment.ts'
 import { createStream, type StreamEvent } from './stream.ts'
 import type {
   Before,
@@ -18,6 +20,7 @@ import type {
   LogicJob,
   LogicRequest,
   Memory,
+  ProviderScript,
   Push,
   RequestRun,
   SimResponse,
@@ -29,7 +32,7 @@ const MAX_IDLE_TURNS = 100
 
 type Node = LogicJob['design']['nodes'][number]
 /** The parts of a job that one request needs. */
-type World = Pick<LogicJob, 'design' | 'data'>
+type World = Pick<LogicJob, 'design' | 'data' | 'seed'>
 
 const entryNames: Partial<Record<ComponentType, string>> = {
   'api-gateway': 'an API gateway',
@@ -55,22 +58,32 @@ interface Held {
   streams: Map<string, Stream>
   /** The connections each WebSocket has open. */
   open: Map<string, Set<string>>
+  /** What each payment provider remembers. */
+  providers: Map<string, Provider>
   /** Where a stream starts counting, so that two profile runs can be told apart. */
   firstOffset: number
+  /** Decides what goes wrong by chance. Without it nothing does. */
+  chance?: Rng
+  /** What a test has the payment provider do, used up as charges arrive. */
+  script?: { declines: boolean; left: Fault[] }
 }
 
-const held = (firstOffset = 0): Held => ({
+type Fault = NonNullable<ProviderScript['first']>[number]
+
+const held = (firstOffset = 0, chance?: Rng): Held => ({
   stores: new Map(),
   streams: new Map(),
   open: new Map(),
+  providers: new Map(),
   firstOffset,
+  chance,
 })
 
 /** What lasts from one request to the next. */
 function createWorld(job: World, lens: { control?: Control } = {}, kept = held()) {
   const handles = new Map<string, Handle>()
   const memories = new Map<string, Map<string, unknown>>()
-  const { stores, streams, open } = kept
+  const { stores, streams, open, providers, chance } = kept
 
   const streamFor = (node: Node) => {
     let stream = streams.get(node.id)
@@ -87,10 +100,41 @@ function createWorld(job: World, lens: { control?: Control } = {}, kept = held()
     return connections
   }
 
+  /** Whether something that happens so often happens this time. */
+  const strikes = (share = 0) => share > 0 && !!chance && chance() < share
+
+  const providerFor = (node: Node) => {
+    let provider = providers.get(node.id)
+    if (!provider) providers.set(node.id, (provider = createProvider()))
+    return provider
+  }
+
   return {
     handles,
     streamFor,
     connectionsOf,
+    /** From here on the provider does as the script says, if there is one. */
+    follow(script?: ProviderScript) {
+      kept.script = script && { declines: !!script.declines, left: [...(script.first ?? [])] }
+    },
+    /** What the script has in store for the charge now arriving. */
+    nextFault: () => kept.script?.left.shift(),
+    /** A provider that fails takes nothing. A profile turns the call away instead. */
+    fails(node: Node, fault?: Fault) {
+      if (kept.script) return fault === 'fail'
+      return !lens.control && strikes(node.options?.failShare)
+    },
+    /** What a payment provider answers to a charge that reached it. */
+    pay(node: Node, message: unknown, request: object, fault?: Fault) {
+      const share = { declined: node.options?.declineShare, lost: node.options?.lostShare }
+      const happens: Happens = (what) => {
+        const { script } = kept
+        if (script) return what === 'declined' ? script.declines : fault === 'lost'
+        if (!share[what]) return false
+        return lens.control ? lens.control.happens(node.id, what) : strikes(share[what])
+      }
+      return providerFor(node)(message, happens, request)
+    },
     /** A connection is lost, and no server hears of it. */
     drop: (connection: string) => open.forEach((connections) => connections.delete(connection)),
     /** The same stores behind servers of their own: their code and memory start fresh. */
@@ -270,7 +314,7 @@ function startRequest(
     }
   }
 
-  /** A load balancer or a rate limiter passes the request on, unchanged. */
+  /** A load balancer, a rate limiter or a circuit breaker passes the request on, unchanged. */
   async function forward(node: Node, request: unknown, record: Call): Promise<SimResponse> {
     const group = job.design.edges.find((edge) => edge.from === node.id)
     if (!group) {
@@ -278,7 +322,7 @@ function startRequest(
         component: node.id,
         line: null,
         message:
-          node.type === 'rate-limiter'
+          node.type === 'rate-limiter' || node.type === 'circuit-breaker'
             ? `${node.id} has nothing behind it. Draw an arrow from it to what it protects.`
             : `${node.id} has no servers behind it. Draw an arrow from it to an app server.`,
       }
@@ -305,6 +349,27 @@ function startRequest(
       connections.add(connection)
     }
     return response
+  }
+
+  /** What each call asked for, to tell when it is asked for again. */
+  const asks = new WeakMap<Call, string>()
+
+  /** Marks a call that asks again for what has just been refused or has failed. */
+  function noteRepeat(parent: Call, record: Call, message: unknown) {
+    // A new key each time is still the same payment being tried again.
+    const charging = (message as { op?: unknown } | null)?.op === 'charge'
+    const ask = charging ? { ...(message as object), key: undefined } : message
+    const said = JSON.stringify(ask) ?? ''
+    const again = parent.calls.some(
+      (other) =>
+        other !== record &&
+        other.component === record.component &&
+        asks.get(other) === said &&
+        // A declined card is a "no" too.
+        (other.status >= 500 || other.status === 429 || other.status === 402),
+    )
+    if (again) record.repeat = true
+    asks.set(record, said)
   }
 
   // Checks happen before the first await, so an error's stack shows the
@@ -344,16 +409,32 @@ function startRequest(
       if (control?.rejects(path.via, 'read')) record.blocked = record.rejected = true
     }
     const asked = isDatabase(target.type) ? record.key : undefined
-    if (!record.blocked && control?.rejects(target.id, side, asked, out)) record.rejected = true
+    const breaker = target.type === 'circuit-breaker'
+    // A breaker is open or it isn't, for all that one request asks of it.
+    const once = out || breaker
+    if (!record.blocked && control?.rejects(target.id, side, asked, once)) record.rejected = true
+    noteRepeat(parent, record, copy)
 
-    await clock.sleep(hopMs.value)
+    // A call to a breaker never leaves the server.
+    const wireMs = breaker ? 0 : hopMs.value
+    await clock.sleep(wireMs)
     await clock.sleep(serviceMs[target.type].value)
     const { runtime } = components[target.type]
+    const paying = target.type === 'payment'
+    const fault = paying ? world.nextFault() : undefined
     let response: SimResponse
     if (record.rejected && (target.type === 'rate-limiter' || out)) {
       response = { status: 429, body: 'Too many requests' }
-    } else if (record.rejected || item.down?.includes(target.type)) {
+    } else if (record.rejected && breaker) {
+      response = { status: 503, body: 'The circuit breaker is open' }
+    } else if (
+      record.rejected ||
+      item.down?.includes(target.type) ||
+      (paying && world.fails(target, fault))
+    ) {
       response = { status: 503, body: `${components[target.type].label} is unavailable` }
+      const asked = paying ? orderOf(copy) : null
+      if (asked) record.charge = chargeOf(asked, 'failed')
     } else if (runtime === 'user-code') {
       response = await runCode(target, copy, record)
     } else if (out) {
@@ -364,12 +445,16 @@ function startRequest(
       response = await forward(target, copy, record)
     } else if (target.type === 'stream') {
       response = write(world.streamFor(target), copy, { record, index })
+    } else if (paying) {
+      const { response: answer, charge } = world.pay(target, copy, trace, fault)
+      response = answer
+      if (charge) record.charge = charge
     } else {
       response = world.answer(target, copy, clock.now)
       const holds = target.type === 'queue' || target.type === 'notifications'
       if (holds && response.status === 202) messages.push({ from: target, message: copy, record })
     }
-    await clock.sleep(hopMs.value)
+    await clock.sleep(wireMs)
 
     record.status = response.status
     record.endMs = clock.now - start
@@ -564,7 +649,8 @@ async function runAfter(
   { sent, down, lost, replay }: Before,
   index: number,
 ): Promise<RequestRun> {
-  const world = createWorld(job)
+  const world = createWorld(job, {}, held(0, createRng(job.seed)))
+  world.follow(item.provider)
   const server = () => (item.apart ? world.apart() : world)
   let earlier: CodeError | null = null
   for (const step of sent) {
@@ -616,7 +702,7 @@ export async function runOne(
 }
 
 export async function runLogic(job: LogicJob, host: LogicHost): Promise<RequestRun[]> {
-  const world = createWorld(job)
+  const world = createWorld(job, {}, held(0, createRng(job.seed)))
   const runs: RequestRun[] = []
   // One after another, so a later request finds what an earlier one cached.
   for (const [index, request] of job.requests.entries()) {
@@ -625,6 +711,7 @@ export async function runLogic(job: LogicJob, host: LogicHost): Promise<RequestR
       runs.push(await runAfter(job, host, request, before, index))
       continue
     }
+    world.follow(request.provider)
     if (together.length === 0) {
       runs.push(await runRequest(job, host, world, request, index))
       continue

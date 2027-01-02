@@ -10,6 +10,7 @@ import { assumed } from '../../catalog/facts/aws.ts'
 import { crossZoneMs, hopMs, timeoutMs } from '../../catalog/facts/latency.ts'
 import { setupOf } from '../../catalog/setup.ts'
 import { displayName } from '../../engine/design.ts'
+import { paymentTotals } from '../../engine/load/soFar.ts'
 import type { LoadResult } from '../../engine/load/types.ts'
 import { errorText } from '../../engine/logic/judge.ts'
 import type { Project } from '../../engine/project.ts'
@@ -21,12 +22,14 @@ import { loadSignature } from '../../store/signature.ts'
 import { button, live as liveButton, run } from '../buttons.ts'
 import { describeSize } from '../describeSize.ts'
 import { count, money, nines, percent, time } from '../format.ts'
+import { LoadPayments } from './Charges.tsx'
 import { Availability, CostResults } from './CostResults.tsx'
 import { Failures } from './Failures.tsx'
 import { LiveRun } from './LiveRun.tsx'
 import { LoadCharts } from './LoadCharts.tsx'
 import { Review } from './Review.tsx'
 import { TrafficControls } from './TrafficControls.tsx'
+import { LoadTries } from './Tries.tsx'
 import { Verdict, type Tone } from './Verdict.tsx'
 
 const heading = 'text-xs font-semibold tracking-wide text-muted uppercase'
@@ -61,14 +64,32 @@ export function LoadPanel() {
     const late = named(
       latest.result.queues.filter((queue) => limit !== undefined && queue.oldestS > limit),
     )
+    // Quick answers are no good if the money is wrong. Where the challenge says
+    // nobody may pay twice, that is a miss and not just a warning.
+    const strict = scenarioOf(project).load.chargesOnce
+    const money = paymentTotals(latest.result.ticks)
+    const twice = Math.round(money?.twice ?? 0)
+    const toldFailed = Math.round(money?.toldFailed ?? 0)
+    const wronged = twice
+      ? `${count(twice)} customers were charged twice`
+      : toldFailed
+        ? `${count(toldFailed)} customers were charged and told it failed`
+        : null
     status = labels.length
       ? `✗ Misses the targets for ${labels.join(' and ')}`
       : late.length
         ? `✗ Messages wait over ${limit} s in ${late.join(' and ')}`
         : stuck.length
-        ? `▲ Every request meets its target, but work is piling up in ${stuck.join(' and ')}`
-        : '✓ Meets every target'
-    tone = labels.length || late.length ? 'fail' : stuck.length ? 'warn' : 'pass'
+          ? `▲ Every request meets its target, but work is piling up in ${stuck.join(' and ')}`
+          : wronged
+            ? `${strict && twice ? '✗' : '▲'} Every request meets its target, but ${wronged}`
+            : '✓ Meets every target'
+    tone =
+      labels.length || late.length || (strict && twice)
+        ? 'fail'
+        : stuck.length || wronged
+          ? 'warn'
+          : 'pass'
     if (stale) {
       status += '. Something has changed since, so run again.'
       tone = 'warn'
@@ -149,6 +170,8 @@ export function LoadPanel() {
           )}
           <Headlines result={latest.result} />
           <Results result={latest.result} />
+          <LoadPayments ticks={latest.result.ticks} />
+          <LoadTries ticks={latest.result.ticks} />
           <Compare latest={latest} kept={kept} />
           <Events result={latest.result} />
           {!stale && <Playback result={latest.result} />}

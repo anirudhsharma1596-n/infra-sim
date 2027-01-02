@@ -18,10 +18,10 @@ export const payment: ComponentDef = {
   idPrefix: 'pay',
   label: 'Payment provider',
   name: { aws: 'Outside AWS', azure: 'Outside Azure' },
-  help: 'Another company that takes the money. It is slow, and not yours to speed up.',
+  help: 'Another company that takes the money. It is slow, and not yours to speed up. It can say no, fail, or take the money and lose the answer: set how often below. Send the same key when you try again, so nothing is taken twice.',
   runtime: 'built-in',
   calls: [],
-  messages: ["{ op: 'charge', order, amount }"],
+  messages: ["{ op: 'charge', order, amount, key }"],
 }
 
 export const notifications: ComponentDef = {

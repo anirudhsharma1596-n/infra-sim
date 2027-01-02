@@ -14,7 +14,9 @@ import { useDesignStore } from '../../store/designStore.ts'
 import { SPEEDS, useLoadStore, type LiveRun as Run, type Speed } from '../../store/loadStore.ts'
 import { danger, good, live as liveButton } from '../buttons.ts'
 import { count, percent, time } from '../format.ts'
+import { LoadPayments } from './Charges.tsx'
 import { LoadCharts } from './LoadCharts.tsx'
+import { LoadTries } from './Tries.tsx'
 import { Verdict } from './Verdict.tsx'
 
 const heading = 'text-xs font-semibold tracking-wide text-muted uppercase'
@@ -39,11 +41,14 @@ export function LiveRun({ live }: { live: Run }) {
   const piled = Object.entries(tick.nodes)
     .filter(([, node]) => (node.oldestS ?? 0) >= PILING_S)
     .map(([id]) => id)
+  const twice = (tick.payments?.twice ?? 0) >= 0.5
   const status = missed.length
     ? `✗ Right now ${missed.join(' and ')} miss${missed.length > 1 ? '' : 'es'} the target`
     : piled.length
       ? `▲ Requests meet their targets, but work is piling up in ${piled.join(' and ')}`
-      : '✓ Every request is meeting its target right now'
+      : twice
+        ? '▲ Requests meet their targets, but customers are being charged twice'
+        : '✓ Every request is meeting its target right now'
 
   const zones = ['a', 'b', 'c'].slice(0, networkOf(project)?.zones ?? 3)
   const active = (failure: Failure) => failure.atS + failure.forS > second + 1
@@ -110,7 +115,9 @@ export function LiveRun({ live }: { live: Run }) {
       {!playing && waiting && <p className="font-medium">Press Resume to see your change.</p>}
       <Broken live={live} second={second} />
 
-      <Verdict tone={missed.length ? 'fail' : piled.length ? 'warn' : 'pass'}>{status}</Verdict>
+      <Verdict tone={missed.length ? 'fail' : piled.length || twice ? 'warn' : 'pass'}>
+        {status}
+      </Verdict>
       <div className="w-full overflow-x-auto">
         <table className="w-full text-left tabular-nums" data-testid="right-now">
           <caption className="sr-only">Each kind of request in this second</caption>
@@ -142,6 +149,9 @@ export function LiveRun({ live }: { live: Run }) {
           </tbody>
         </table>
       </div>
+
+      <LoadPayments ticks={view.ticks} />
+      <LoadTries ticks={view.ticks} now />
 
       {view.events.length > 0 && (
         <section aria-label="What happened">

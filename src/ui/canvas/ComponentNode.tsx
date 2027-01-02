@@ -18,7 +18,7 @@ export const ComponentNode = memo(function ComponentNode({
   selected,
 }: NodeProps<CanvasNode>) {
   const { componentType, provider, load, tag } = data
-  const level = load && loadLevel(load)
+  const level = load && loadLevel(load, componentType)
   // The virtual network handles no requests, so nothing connects to it.
   const setting = components[componentType].runtime === 'setting'
   const border = selected

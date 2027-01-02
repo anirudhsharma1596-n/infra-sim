@@ -4,6 +4,7 @@
 import { z } from 'zod'
 import type { ComponentType } from '../catalog/types.ts'
 import { buildLoadInput, buildProfileJob } from './load/job.ts'
+import { paymentTotals } from './load/soFar.ts'
 import type { LoadInput, LoadResult, PolicyResult, ProfileJob, RequestProfile } from './load/types.ts'
 import { buildJob } from './logic/job.ts'
 import { errorText, judge } from './logic/judge.ts'
@@ -20,11 +21,13 @@ const ZONES = ['a', 'b', 'c']
 /**
  * Settings that say what the world is like, not what the design does: how fast
  * and wordy the model is, how much data there is, the provider's limits.
- * Judging uses their defaults, or a learner could simply dial them down.
+ * Judging uses what the challenge starts with, or else the defaults, or a
+ * learner could simply dial them down.
  */
 export const fixedSettings: Partial<Record<ComponentType, string[]>> = {
   'app-server': ['perInstance'],
   websocket: ['connections', 'rateLimit'],
+  payment: ['answerMs', 'declinePct', 'errorPct', 'lostPct', 'rateLimit'],
   'ai-model': ['requestsPerMinute', 'toolCalls', 'latencyMs', 'tokensIn', 'tokensOut'],
   'embedding-model': ['requestsPerMinute', 'latencyMs', 'tokens'],
   database: ['itemKb', 'storedGb'],
@@ -40,7 +43,11 @@ export function judgedProject(project: Project, scenario: Scenario): Project {
   const set = scenario.createProject()
   const nodes = project.nodes.map((node) => {
     const aws = { ...node.params.aws }
-    for (const key of fixedSettings[node.type] ?? []) delete aws[key]
+    const given = set.nodes.find((other) => other.type === node.type)?.params.aws ?? {}
+    for (const key of fixedSettings[node.type] ?? []) {
+      if (key in given) aws[key] = given[key]
+      else delete aws[key]
+    }
     return { ...node, params: { ...node.params, aws } }
   })
   return { ...project, nodes, seed: set.seed, traffic: set.traffic, failures: [] }
@@ -114,8 +121,17 @@ function late(
   return [`${what}, and should be handled within ${limit} s.`]
 }
 
+/** Whether anyone paid twice, where the challenge says nobody may. */
+function doubled(result: LoadResult, { chargesOnce }: Scenario['load']): string[] {
+  const twice = Math.round(paymentTotals(result.ticks)?.twice ?? 0)
+  return chargesOnce && twice > 0
+    ? [`${count(twice)} customers are charged twice, and nobody may be.`]
+    : []
+}
+
 function loadReasons(result: LoadResult, { load }: Scenario): string[] {
   return [
+    ...doubled(result, load),
     ...result.errors.map(errorText),
     ...Object.values(result.summary.types).flatMap((type) =>
       targetMissed(type.label, type.p99Ms, type.errorRate, type.targetP99Ms, load.maxErrorRate),

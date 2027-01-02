@@ -2,6 +2,7 @@
 // design and from what the tests and the load test showed. No model is asked:
 // a model only explains what is found here.
 import type { ComponentType } from '../catalog/types.ts'
+import { paymentTotals } from './load/soFar.ts'
 import type { LoadResult, NodeModel } from './load/types.ts'
 import { errorText } from './logic/judge.ts'
 import type { Call, RequestRun } from './logic/types.ts'
@@ -65,6 +66,7 @@ const roomFor: Partial<Record<ComponentType, string>> = {
   tool: 'Raise its concurrency, or make each run shorter.',
   stream: 'More or bigger brokers add room.',
   websocket: 'Send less, for example to fewer people, or ask AWS for a bigger quota.',
+  payment: 'It is another company’s: send it less, for example by trying again less often.',
 }
 
 /** A rate limiter is full on purpose: what it turns away is said on its own. */
@@ -163,7 +165,12 @@ function busiest({ nodes, load }: CoachInput): Busy[] {
   })
 }
 
-const overloadedNow = ({ peak, rejected }: Busy) => rejected >= 1 || peak > 1
+/**
+ * A payment company that fails some calls isn't overloaded for it, and a circuit
+ * breaker refuses calls because something behind it is failing.
+ */
+const overloadedNow = ({ type, peak, rejected }: Busy) =>
+  peak > 1 || (type !== 'payment' && type !== 'circuit-breaker' && rejected >= 1)
 
 function overloaded(input: CoachInput): Finding[] {
   const refusing = busiest(input)
@@ -235,6 +242,20 @@ function piledUp({ load }: CoachInput): Finding[] {
     }))
 }
 
+function chargedTwice({ load, nodes }: CoachInput): Finding[] {
+  const money = load && paymentTotals(load.ticks)
+  if (!money || Math.round(money.twice) === 0) return []
+  return [
+    {
+      level: 'problem',
+      title: 'Customers are charged twice',
+      detail: `In the load test ${count(money.twice)} of the ${count(money.charged)} customers charged paid more than once.`,
+      lead: 'Send the payment provider a key that stays the same each time you try again for one order.',
+      nodes: nodes.filter((node) => node.type === 'payment').map((node) => node.id),
+    },
+  ]
+}
+
 function codeMistakes(input: CoachInput): Finding[] {
   // A failed test already says what is wrong with the code.
   if (testsFailed(input).length > 0) return []
@@ -301,6 +322,7 @@ function riskySettings({ warnings }: CoachInput): Finding[] {
 export function findIssues(input: CoachInput): Finding[] {
   return [
     testsFailed,
+    chargedTwice,
     codeMistakes,
     notReached,
     overloaded,

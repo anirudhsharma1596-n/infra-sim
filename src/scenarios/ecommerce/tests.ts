@@ -86,7 +86,7 @@ export const tests: ScenarioTest[] = [
       (visits(run, 'queue').length ? null : 'Nothing was put on a queue.') ??
       (visits(run, 'payment').some((call) => call.status === 200)
         ? null
-        : "The card was never charged. Send the payment provider { op: 'charge', order, amount }."),
+        : "No charge was answered with a yes. Send the payment provider { op: 'charge', order, amount }."),
   },
   {
     id: 'paid',

@@ -5,6 +5,7 @@ import { referenceProject as clicks } from './clicks/solution.ts'
 import { referenceProject as shop } from './ecommerce/solution.ts'
 import { referenceProject as livechat } from './livechat/solution.ts'
 import { referenceProject as orders } from './orders/solution.ts'
+import { referenceProject as payments } from './payments/solution.ts'
 import { referenceProject as shortener } from './shortener/solution.ts'
 import { referenceProject as streaming } from './streaming/solution.ts'
 import { referenceProject as tickets } from './tickets/solution.ts'
@@ -15,6 +16,7 @@ export const solutions: Record<string, () => Project> = {
   shop,
   orders,
   tickets,
+  payments,
   clicks,
   livechat,
   chatbot,

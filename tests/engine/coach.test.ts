@@ -55,6 +55,7 @@ const design = (): CoachInput => ({
 const load = (over: Partial<LoadResult> = {}): LoadResult =>
   ({
     summary: { types: {}, nodes: {} },
+    ticks: [],
     hitRatios: [],
     queues: [],
     errors: [],
@@ -247,6 +248,26 @@ describe('availability zones', () => {
     expect(titles({ ...design(), models: { app: fleet(1, 3) } })).toEqual([
       'app runs in one availability zone',
     ])
+  })
+})
+
+describe('money', () => {
+  const tick = (twice: number) =>
+    ({ payments: { charged: 500, twice, toldFailed: 0 } }) as LoadResult['ticks'][number]
+
+  it('says when customers are charged twice, and what to send', () => {
+    const [finding] = findIssues({ ...design(), load: load({ ticks: [tick(6), tick(4)] }) })
+
+    expect(finding).toMatchObject({
+      level: 'problem',
+      title: 'Customers are charged twice',
+      detail: 'In the load test 10 of the 1,000 customers charged paid more than once.',
+    })
+    expect(finding!.lead).toContain('a key')
+  })
+
+  it('says nothing when everyone paid once', () => {
+    expect(findIssues({ ...design(), load: load({ ticks: [tick(0)] }) })).toEqual([])
   })
 })
 
