@@ -1,5 +1,7 @@
 import { ReactFlowProvider } from '@xyflow/react'
 import { useEffect, useLayoutEffect, useState } from 'react'
+import { useComponentStore } from './dsa/store/componentStore.ts'
+import { DsaScreen } from './dsa/ui/DsaScreen.tsx'
 import { isScenarioId, type ScenarioId } from './scenarios/index.ts'
 import { useDesignStore } from './store/designStore.ts'
 import { autosave, restoreDesign } from './store/persistence.ts'
@@ -24,7 +26,11 @@ function useSavedDesign() {
     let cancelled = false
     let stop: (() => void) | undefined
     const shown = canvasOf(parseRoute(window.location.hash)) ?? 'streaming'
-    void Promise.all([restoreDesign(shown), useProgressStore.getState().restore()]).then(() => {
+    void Promise.all([
+      restoreDesign(shown),
+      useProgressStore.getState().restore(),
+      useComponentStore.getState().restore(),
+    ]).then(() => {
       if (cancelled) return
       stop = autosave()
       setReady(true)
@@ -72,6 +78,8 @@ export function App() {
           </main>
         ) : route === 'problems' ? (
           <ProblemsScreen />
+        ) : route === 'dsa' ? (
+          <DsaScreen />
         ) : isLabId(route) ? (
           <LabScreen lab={route} />
         ) : (

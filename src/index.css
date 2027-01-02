@@ -136,6 +136,8 @@
   --color-tab-load: var(--tab-load);
   --color-tab-coach: var(--tab-coach);
   --color-tab-help: var(--tab-help);
+  /* What is moving or working on the DSA canvas. */
+  --color-flow: var(--tab-load);
 }
 
 body {
@@ -171,6 +173,34 @@ body {
 .react-flow__handle {
   width: 12px;
   height: 12px;
+}
+
+/* The DSA canvas's dots, which say what they are. */
+.react-flow__handle.dsa-port {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border: 2px solid var(--primary);
+  border-radius: 9999px;
+  background: var(--surface);
+  color: var(--primary);
+  font-size: 9px;
+  font-weight: 700;
+}
+
+.react-flow__handle.dsa-port.source {
+  background: var(--primary);
+  color: var(--on-primary);
+}
+
+/* A Code block's dashed dot, for the blocks it may call. */
+.react-flow__handle.dsa-port.uses {
+  width: 30px;
+  border-style: dashed;
+  background: var(--surface);
+  color: var(--primary);
 }
 
 .react-flow__node:focus-visible {

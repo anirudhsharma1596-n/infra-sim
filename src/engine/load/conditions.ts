@@ -321,6 +321,7 @@ export function createConditions(input: LoadInput) {
     model: Extract<NodeModel, { kind: 'pool' }>,
     second: number,
     load: number,
+    heldMs: number,
   ) {
     const fleet = model.fleet!
     const zones = upZones(fleet, second)
@@ -346,7 +347,7 @@ export function createConditions(input: LoadInput) {
     const running = servers.filter((item) => alive(item, second)).length
     const starting = servers.filter((item) => second < item.readyAt).length
     const perServer = model.servers / model.instances
-    const serviceS = model.serviceMs / 1000
+    const serviceS = heldMs / 1000
     if (load <= ((running * perServer) / serviceS) * fleet.scaleAt) return
 
     const needed = Math.ceil((load * serviceS) / (perServer * fleet.scaleAt))
@@ -505,7 +506,12 @@ export function createConditions(input: LoadInput) {
      * The state of every component at this second. Call once for each second, in
      * order. `load` is what reached a component the second before.
      */
-    at(second: number, load: (id: string) => number): Map<string, State> {
+    /** `held` is how long a request holds a place, where that is not the usual. */
+    at(
+      second: number,
+      load: (id: string) => number,
+      held?: (id: string) => number | undefined,
+    ): Map<string, State> {
       startFailures(second)
       startChanges(second)
       const states = new Map<string, State>()
@@ -531,7 +537,9 @@ export function createConditions(input: LoadInput) {
         } else if (model.fleet) {
           const servers = fleets.get(id)!
           check(id, servers, model.fleet, second)
-          if (model.fleet.max > 0) scale(id, servers, model, second, load(id))
+          if (model.fleet.max > 0) {
+            scale(id, servers, model, second, load(id), held?.(id) ?? model.serviceMs)
+          }
           states.set(id, fleetState(id, model, second, factor))
         } else {
           states.set(id, {

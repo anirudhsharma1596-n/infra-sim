@@ -1,6 +1,7 @@
 import { useReactFlow } from '@xyflow/react'
 import { useRef } from 'react'
 import type { ComponentType } from '../catalog/types.ts'
+import type { DsaComponent } from '../dsa/engine/types.ts'
 import { freePosition, NODE_HEIGHT, NODE_WIDTH } from '../engine/design.ts'
 import { useDesignStore } from '../store/designStore.ts'
 import { Canvas } from './canvas/Canvas.tsx'
@@ -13,13 +14,17 @@ export function Workspace() {
   const { screenToFlowPosition } = useReactFlow()
 
   /** For clicks and the keyboard: place it in view, without covering anything. */
-  function addAtCentre(type: ComponentType, params?: Record<string, unknown>) {
+  function addAtCentre(
+    type: ComponentType,
+    params?: Record<string, unknown>,
+    algorithm?: DsaComponent,
+  ) {
     const box = canvas.current?.getBoundingClientRect()
     if (!box) return
     const centre = screenToFlowPosition({ x: box.x + box.width / 2, y: box.y + box.height / 2 })
     const { project, add } = useDesignStore.getState()
     const preferred = { x: centre.x - NODE_WIDTH / 2, y: centre.y - NODE_HEIGHT / 2 }
-    add(type, freePosition(project, preferred), params)
+    add(type, freePosition(project, preferred), params, algorithm)
   }
 
   return (

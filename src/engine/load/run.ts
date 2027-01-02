@@ -29,6 +29,7 @@ import type {
   Variant,
   Visit,
 } from './types.ts'
+import { heldMs, stepsOf } from './work.ts'
 
 const JOURNEYS = 1000
 /** Messages timed each second, to find how long one takes. */
@@ -91,11 +92,11 @@ interface Counted {
  */
 function countVisits(visits: Visit[], partOf: PartOf, holding: ReadonlySet<string>): Counted[] {
   const counts = new Map<string, Counted>()
-  const count = (key: string, behind: string[]) => {
+  const count = (key: string, behind: string[], times = 1) => {
     const name = `${key}@${behind.join()}`
     const seen = counts.get(name)
-    if (seen) seen.times++
-    else counts.set(name, { key, behind, times: 1 })
+    if (seen) seen.times += times
+    else counts.set(name, { key, behind, times })
   }
   const walk = (visit: Visit, behind: string[]) => {
     if (visit.via) count(keyOf(visit.via, 'read'), behind)
@@ -103,6 +104,9 @@ function countVisits(visits: Visit[], partOf: PartOf, holding: ReadonlySet<strin
     if (!visit.blocked) {
       count(keyOf(visit.component, visit.side, partOf(visit.component, visit.key)), behind)
       if (visit.repeat) count(`repeat:${visit.component}`, behind)
+      // The steps it runs of DSA components, added up the same way.
+      const steps = stepsOf(visit)
+      if (steps) count(`steps:${visit.component}`, behind, steps)
     }
     const below = holding.has(visit.component) ? [...behind, visit.component] : behind
     if (!visit.later) visit.stages.forEach((stage) => stage.forEach((child) => walk(child, below)))
@@ -347,6 +351,15 @@ export function runLoad(input: LoadInput): LoadResult {
     return result
   }
 
+  /** The time these steps of DSA components take a server. */
+  const stepsMs = (steps: number) => steps * (input.stepMs ?? 0)
+
+  /** For each request reaching a component, its time in DSA components. */
+  function workMs(id: string, arrivals: Map<string, number>) {
+    const steps = arrivals.get(`steps:${id}`)
+    return steps ? stepsMs(steps / arrivals.get(keyOf(id, 'read'))!) : 0
+  }
+
   /** How long one run of each function took on average, the second before. */
   const runMs = new Map<string, number>()
 
@@ -355,7 +368,7 @@ export function runLoad(input: LoadInput): LoadResult {
     const model = models[visit.component]
     if (!model) return 0
     if (model.kind === 'cluster') return visit.side === 'write' ? model.writeMs : model.readMs
-    return model.serviceMs
+    return model.serviceMs + stepsMs(stepsOf(visit))
   }
 
   /** The wire between two components. A call to a breaker never leaves its server. */
@@ -680,7 +693,7 @@ export function runLoad(input: LoadInput): LoadResult {
       // So many can run at once, and each holds its place until it has finished.
       const capacity =
         model.kind === 'function'
-          ? model.concurrency / ((runMs.get(id) ?? state.serviceMs) / 1000)
+          ? model.concurrency / ((runMs.get(id) ?? state.serviceMs + workMs(id, arrivals)) / 1000)
           : model.kind === 'stream'
             ? model.rps
             : side === 'write'
@@ -722,7 +735,12 @@ export function runLoad(input: LoadInput): LoadResult {
     // (Only a pool of servers is left by now.)
     const limited = Math.max(0, spread - (model.maxRps ?? Infinity))
     const live = (spread - limited) * (1 - state.lost)
-    const lanes = state.lanes.map((lane) => serve(key, lane, live * lane.share))
+    // Running DSA components, each request holds its place for longer.
+    const work = workMs(id, arrivals)
+    const slower = work && model.serviceMs ? heldMs(model, work) / model.serviceMs : 1
+    const lanes = state.lanes.map((lane) =>
+      serve(key, { ...lane, serviceMs: lane.serviceMs * slower }, live * lane.share),
+    )
     const rejected =
       limited + (spread - limited) * state.lost + sum(lanes.map((lane) => lane.rejected))
     return {
@@ -881,7 +899,15 @@ export function runLoad(input: LoadInput): LoadResult {
   for (second = 0; second < end; second++) {
     const set = settings.findLast((change) => change.atS <= second)
     const rate = set ? set.rps : rateAt(traffic, second)
-    states = conditions.at(second, (id) => lastArrivals.get(keyOf(id, 'read')) ?? 0)
+    states = conditions.at(
+      second,
+      (id) => lastArrivals.get(keyOf(id, 'read')) ?? 0,
+      (id) => {
+        const model = models[id]
+        const work = workMs(id, lastArrivals)
+        return model?.kind === 'pool' && work ? heldMs(model, work) : undefined
+      },
+    )
     for (const [id, model] of Object.entries(models)) {
       if (model.kind !== 'breaker') continue
       breakers.set(id, atSecond(model, breakers.get(id) ?? initialBreaker, second))
@@ -1078,6 +1104,21 @@ export function runLoad(input: LoadInput): LoadResult {
     if (rate >= busiest.rate) busiest = { rate, hits }
   }
 
+  /** Each DSA component that is run, once for each box that runs it. */
+  function workDone(): NonNullable<LoadResult['work']> {
+    const found = new Map<string, NonNullable<LoadResult['work']>[number]>()
+    const walk = (visit: Visit) => {
+      for (const item of visit.work ?? []) {
+        if (!item.steps) continue
+        const key = `${visit.component}|${item.component}`
+        found.set(key, { ...item, caller: visit.component, ms: stepsMs(item.steps) })
+      }
+      visit.stages.forEach((stage) => stage.forEach(walk))
+    }
+    profiles.forEach((profile) => profile.variants.forEach((variant) => walk(variant.root)))
+    return [...found.values()]
+  }
+
   /** The queue a sampled request joins. */
   function laneFor(lanes: Lane[], key: string, full: Map<string, number>) {
     if (lanes.length < 2) return lanes[0]
@@ -1113,11 +1154,15 @@ export function runLoad(input: LoadInput): LoadResult {
         const { slowShare, slowMs, usualMs } = lane.mixed
         ms = rng() < slowShare ? slowMs : usualMs
       }
+      // Its DSA components take as much longer as the rest on a slow server.
+      const steps = stepsOf(visit)
+      const work = steps ? stepsMs(steps) * ('serviceMs' in model ? ms / model.serviceMs : 1) : 0
       if (model.spread > 0) {
         const normal = Math.sqrt(-2 * Math.log(1 - rng())) * Math.cos(2 * Math.PI * rng())
         // Log-normal, keeping the mean.
         ms *= Math.exp(model.spread * normal - model.spread ** 2 / 2)
       }
+      ms += work
       if (model.kind === 'limiter') ms += queues.waits.get(key)?.backlogMs ?? 0
       const wait = lane && queues.waits.get(`${key}|${lane.key}`)
       if (wait) {
@@ -1188,6 +1233,8 @@ export function runLoad(input: LoadInput): LoadResult {
           const item = of(visit.component)
           if (visit.side === 'write') item.writesPerS += perSecond
           else item.readsPerS += perSecond
+          const steps = stepsOf(visit)
+          if (steps) item.stepsPerS = (item.stepsPerS ?? 0) + perSecond * steps
           if (input.countsTokens && visit.tokens !== undefined) {
             chatted.add(visit.component)
             item.tokensPerS = (item.tokensPerS ?? 0) + perSecond * visit.tokens
@@ -1212,6 +1259,14 @@ export function runLoad(input: LoadInput): LoadResult {
         }
         variant.root.stages.forEach((stage) => stage.forEach(walk))
       })
+    }
+
+    // Servers that run DSA components hold each request longer, so a month
+    // needs more of them.
+    for (const [id, item] of usage) {
+      const model = models[id]
+      if (model?.kind !== 'pool' || !item.stepsPerS) continue
+      item.heldS = heldMs(model, stepsMs(item.stepsPerS / item.readsPerS)) / 1000
     }
 
     const cost = monthlyCost(
@@ -1281,6 +1336,8 @@ export function runLoad(input: LoadInput): LoadResult {
     return { component, arrivals, capacity, oldestS, ...(stream && { stream }) }
   }
 
+  const work = workDone()
+
   return {
     ticks,
     summary: {
@@ -1293,6 +1350,7 @@ export function runLoad(input: LoadInput): LoadResult {
     },
     events: conditions.events.sort((a, b) => a.second - b.second),
     cost: bill?.cost ?? null,
+    ...(work.length > 0 && { work }),
     ...(bill && bill.tokens.length > 0 && { tokens: bill.tokens }),
     availability: input.promises
       ? Object.fromEntries(

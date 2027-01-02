@@ -75,6 +75,10 @@ export interface Usage {
   toUsersKbPerS: number
   /** Data read here or passing through, where that is charged for. */
   throughKbPerS: number
+  /** Steps of DSA components run here a second. */
+  stepsPerS?: number
+  /** How long a request holds a place, where that is longer than usual. */
+  heldS?: number
   /** How many runs of its code are going on at once. Only functions use it. */
   running?: number
   /** Tokens counted from what was sent, and the requests a second they came from. */
@@ -139,7 +143,7 @@ export function monthlyCost(items: Billed[]): CostReport {
         const { scaling, usdPerHour } = charge
         let units = charge.units
         if (scaling) {
-          const busy = usage.readsPerS * scaling.serviceS
+          const busy = usage.readsPerS * (usage.heldS ?? scaling.serviceS)
           const needed = Math.ceil(busy / (scaling.perUnit * scaling.busy))
           units = Math.min(Math.max(units, scaling.max), Math.max(units, needed))
         }

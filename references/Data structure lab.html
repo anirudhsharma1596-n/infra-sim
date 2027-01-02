@@ -1,0 +1,517 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Data structure lab</title>
+<meta name="claude:search" content="A blank canvas for learning data structures. Add array, queue, stack, map, linked list, BST, binary tree, graph and code blocks, wire outputs to inputs, edit each block's JavaScript, and watch values travel along the wires with each operation shown on them. Includes sum, graph search and BST sort examples.">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@600;700&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<style>
+/* layout: palette, blank canvas, sticky run bar, block editor, step log */
+:root{--bg:#f1eff7;--panel:#fff;--ink:#1c1830;--muted:#5e5878;--line:#cbc5de;--accent:#5b3fc4;--onaccent:#fff;--soft:#e4ddfb;--hot:#d9480f;--display:"Barlow Semi Condensed",system-ui,sans-serif;--mono:"JetBrains Mono",ui-monospace,monospace}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#121020;--panel:#1c1930;--ink:#ece9f8;--muted:#a19cbc;--line:#3d3759;--accent:#a996ff;--onaccent:#121020;--soft:#332b5c;--hot:#ff8a45;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#121020;--panel:#1c1930;--ink:#ece9f8;--muted:#a19cbc;--line:#3d3759;--accent:#a996ff;--onaccent:#121020;--soft:#332b5c;--hot:#ff8a45;color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 system-ui,sans-serif}
+main{max-width:720px;margin:0 auto;padding:16px;display:flex;flex-direction:column;gap:12px}
+h1{font-family:var(--display);font-size:28px;margin:0}
+button,select,input{font:600 14px system-ui,sans-serif;border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:8px;padding:8px 11px}
+button{cursor:pointer}
+button.primary{background:var(--accent);border-color:var(--accent);color:var(--onaccent)}
+button:focus-visible,select:focus-visible,input:focus-visible,textarea:focus-visible{outline:3px solid var(--hot);outline-offset:2px}
+.row{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.muted{color:var(--muted);font-size:13px;margin:0}
+</style>
+</head>
+<body>
+<main>
+<h1>Data structure lab</h1>
+<div class="row" id="palette" aria-label="Add a block"></div>
+<div class="row">
+<select id="example" aria-label="Load an example"><option value="">Load an example…</option><option value="sum">Sum: array → queue → code → map → list</option><option value="bfs">Graph search with a queue</option><option value="bst">Sort with a BST</option></select>
+<button id="clear">Clear canvas</button>
+</div>
+
+<style>
+#canvas{position:relative;height:460px;border:1px solid var(--line);border-radius:12px;overflow:hidden;background:radial-gradient(var(--line) 1px,transparent 1.5px) 0 0/18px 18px var(--panel)}
+#wires,#over{position:absolute;left:0;top:0;width:100%;height:100%;overflow:visible}
+#over{pointer-events:none;z-index:3}
+#empty{position:absolute;inset:0;display:grid;place-content:center;text-align:center;padding:24px;color:var(--muted);pointer-events:none}
+#empty[hidden]{display:none}
+.node{position:absolute;width:148px;background:var(--bg);border:1.5px solid var(--line);border-radius:10px;padding:13px 7px 15px;z-index:2;touch-action:none;cursor:grab;user-select:none;-webkit-user-select:none;font:12px/1.5 var(--mono)}
+.node h3{margin:0 0 4px;font:700 15px var(--display);text-align:center}
+.node.sel{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent)}
+.node.on{border-color:var(--hot);box-shadow:0 0 0 3px var(--hot)}
+.node .data{display:flex;flex-wrap:wrap;gap:3px;justify-content:center;align-items:center;overflow-wrap:anywhere}
+.node i{font-style:normal;border:1px solid var(--accent);background:var(--soft);border-radius:4px;padding:0 5px}
+.node i.sent{opacity:.35}
+.node small,.node em{color:var(--muted);font-size:10px}
+.node pre{margin:0 0 5px;font:10px/1.4 var(--mono);white-space:pre-wrap;color:var(--muted);overflow-wrap:anywhere}
+.node svg{display:block;margin:0 auto}
+.node svg text{fill:var(--ink);font:600 10px var(--mono);text-anchor:middle}
+.port{position:absolute;left:50%;margin-left:-13px;width:26px;height:26px;border-radius:50%;padding:0;border:2px solid var(--accent);background:var(--panel);color:var(--accent);font:700 9px system-ui;touch-action:none}
+.port.in{top:-13px}.port.out{bottom:-13px;background:var(--accent);color:var(--onaccent)}
+.port.armed{background:var(--hot);border-color:var(--hot)}
+.wire{fill:none;stroke:var(--accent);stroke-width:2.5}
+.wire.sel{stroke:var(--hot);stroke-width:4}
+.hit{fill:none;stroke:transparent;stroke-width:20;cursor:pointer}
+#over rect{fill:var(--panel);stroke:var(--hot);stroke-width:1.2}
+#over text{fill:var(--ink);font:600 10.5px var(--mono);text-anchor:middle}
+#over circle{fill:var(--hot);stroke:var(--panel);stroke-width:2}
+#over .tok{fill:#fff;font-size:11px}
+</style>
+<div id="canvas">
+<svg id="wires" aria-hidden="true"></svg>
+<div id="nodes"></div>
+<svg id="over" aria-hidden="true"></svg>
+<div id="empty">Blank canvas.<br>Add a block above, or load an example.</div>
+</div>
+
+<style>
+#bar{position:sticky;bottom:0;z-index:5;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:10px}
+#status{font:600 13px var(--mono);margin:8px 0 0;overflow-wrap:anywhere}
+</style>
+<div id="bar">
+<div class="row"><button class="primary" id="run">Run code</button><button id="step">Step</button><button id="reset">Reset</button><button id="speed">Speed 1×</button></div>
+<p id="status" role="status">Connect the dark (output) dot of one block to another block.</p>
+</div>
+
+<style>
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px}
+.card h2{font:700 18px var(--display);margin:0}
+.card label{display:block;font-weight:600;margin-top:8px}
+.card input{width:100%;font-family:var(--mono);font-weight:400}
+textarea{width:100%;min-height:130px;font:13px/1.5 var(--mono);background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:10px;margin:4px 0 8px;white-space:pre;overflow:auto;resize:vertical}
+#log{margin:8px 0 0;padding-left:28px;max-height:220px;overflow:auto;font:12px/1.7 var(--mono);overflow-wrap:anywhere}
+</style>
+<section class="card" id="editor"></section>
+<section class="card"><h2>What happened</h2><ol id="log"></ol></section>
+</main>
+
+<script id="engine">
+// Runs in a Web Worker: moves values along the wires and records each move
+function engine(spec, fns) {
+  const S = {}, frames = [], flight = [], done = new Set();
+  let ops = [], pending = "", error;
+  const f = v => Array.isArray(v) ? "[" + v.join(",") + "]" : String(v);
+  for (const n of spec.nodes) {
+    const s = S[n.id] = {type:n.type, name:n.name, items:[...n.items], sent:0, map:new Map(), tree:{root:null, kids:{}, val:{}, n:0}, seen:new Set(), names:Object.keys(n.vars)};
+    s.items.push = function (...v) { ops.push(`${s.type}.push(${v.map(f).join(",")})`); return Array.prototype.push.apply(this, v); };
+    s.map.set = function (k, v) { ops.push(`map.set(${f(k)}, ${f(v)})`); return Map.prototype.set.call(this, k, v); };
+    const t = s.tree;
+    const insert = v => {
+      const id = ++t.n, path = [];
+      t.val[id] = v; t.kids[id] = [null, null];
+      if (t.root === null) t.root = id;
+      else if (s.type === "bst") {
+        let p = t.root;
+        for (;;) {
+          const side = v < t.val[p] ? 0 : 1;
+          path.push(`${side ? "right" : "left"} of ${f(t.val[p])}`);
+          if (t.kids[p][side] === null) { t.kids[p][side] = id; break; }
+          p = t.kids[p][side];
+        }
+      } else t.kids[Math.floor(id/2)][id % 2] = id;
+      ops.push(`${s.type}.insert(${f(v)})${path.length ? ": " + path.join(", ") : ""}`);
+    };
+    s.scope = {...n.vars, i:0};
+    if (["array","queue","stack","list"].includes(n.type)) s.scope[n.type] = s.items;
+    if (n.type === "map") s.scope.map = s.map;
+    if (n.type === "bst" || n.type === "tree") s.scope[n.type] = {insert};
+    if (n.type === "graph") { s.scope.graph = {neighbors: x => [...(n.adj[x] || [])]}; s.scope.seen = s.seen; }
+  }
+  const snap = () => JSON.parse(JSON.stringify(Object.fromEntries(Object.entries(S).map(([id, s]) => [id,
+    {items:[...s.items], sent:s.sent, entries:[...s.map], tree:s.tree, seen:[...s.seen], vars:Object.fromEntries(s.names.map(k => [k, s.scope[k]]))}]))));
+  const outs = id => spec.wires.filter(w => w.from === id);
+  const send = (id, v) => outs(id).forEach(w => flight.push({w, v}));
+  const find = test => Object.keys(S).find(id => outs(id).length && test(S[id], id));
+  const before_ = (name, expr, vals) => {
+    const filled = expr.replace(/(?<![.\w$])[A-Za-z_$][\w$]*/g, m => Object.prototype.hasOwnProperty.call(vals, m) && ["number","string"].includes(typeof vals[m]) ? vals[m] : m);
+    pending = [name, filled];
+  };
+  const after_ = v => { const [name, filled] = pending; ops.push(filled === f(v) ? `${name} = ${f(v)}` : `${name} = ${filled} = ${f(v)}`); };
+  const inorder = (t, id, out) => { if (id !== null) { inorder(t, t.kids[id][0], out); out.push(t.val[id]); inorder(t, t.kids[id][1], out); } return out; };
+
+  for (let guard = 0; guard < 2000; guard++) {
+    if (!flight.length) {
+      let id = find(s => s.type === "array" && s.sent < s.items.length);
+      if (id) { send(id, S[id].items[S[id].sent++]); continue; }
+      id = find(s => (s.type === "queue" || s.type === "stack") && s.items.length);
+      if (id) { send(id, S[id].type === "queue" ? S[id].items.shift() : S[id].items.pop()); continue; }
+      id = find((s, key) => (s.type === "bst" || s.type === "tree") && s.tree.root !== null && !done.has(key));
+      if (id) { done.add(id); inorder(S[id].tree, S[id].tree.root, []).forEach(v => send(id, v)); continue; }
+      break;
+    }
+    const {w, v} = flight.shift(), s = S[w.to], before = snap();
+    ops = []; s.scope.i = v;
+    const old = s.names.map(k => JSON.stringify(s.scope[k]));
+    let out;
+    try { out = fns[w.to](s.scope, before_, after_); }
+    catch (e) { error = `${s.name}: ${e && e.message || e}`; break; }
+    const list = out === undefined || out === null ? [] : Array.isArray(out) ? [...out] : [out];
+    list.forEach(x => send(w.to, x));
+    s.names.forEach((k, j) => {
+      const now = JSON.stringify(s.scope[k]);
+      if (now !== old[j] && !ops.some(o => o.startsWith(k + " = "))) ops.push(`${k} = ${now} (was ${old[j]})`);
+    });
+    frames.push({wire:w.id, from:w.from, to:w.to, v, before, after:snap(), ops:[...ops], out:list});
+    if (frames.length >= 300) { error = "Stopped after 300 moves. Is there a loop that never ends?"; break; }
+  }
+  return {frames, error};
+}
+</script>
+
+<script>
+const TYPES = {
+  array:{label:"Array", code:"array.push(i);", help:"Data starts here. It sends its values out one at a time."},
+  queue:{label:"Queue", code:"queue.push(i);", help:"First in, first out. It collects the input, then sends from the front."},
+  stack:{label:"Stack", code:"stack.push(i);", help:"Last in, first out. It collects the input, then sends from the top."},
+  map:{label:"Map", code:"map.set(i, (map.get(i) || 0) + 1);\nreturn i;", help:"Counts how often each value arrives."},
+  list:{label:"Linked list", code:"list.push(i);\nreturn i;", help:"Adds each value to the end, then passes it on."},
+  bst:{label:"BST", code:"bst.insert(i);", help:"Smaller goes left. After the input ends, it sends values in sorted order."},
+  tree:{label:"Binary tree", code:"tree.insert(i);", help:"Fills level by level. After the input ends, it sends values in in-order."},
+  graph:{label:"Graph", code:"seen.add(i);\nconst next = graph.neighbors(i).filter(n => !seen.has(n));\nnext.forEach(n => seen.add(n));\nreturn next;", help:"Receives a node and sends out its new neighbours."},
+  code:{label:"Code", code:"sum = sum + i;\nreturn i;", help:"Any logic. return sends a value out. Return nothing to stop it here."}
+};
+const KEY = "ds-canvas-v1", WIDE = 148;
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/"/g,"&quot;");
+let state = {nodes:[], wires:[], seq:1};
+let sel = null, armed = null, drag = null, view = {}, labels = {}, token = null, active = null;
+let starting = false, result = null, at = 0, playing = false, busy = false, gen = 0, speed = 1;
+const save = () => { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch(e){} };
+const byId = id => state.nodes.find(n => n.id === id);
+const nameOf = n => { const same = state.nodes.filter(x => x.type === n.type); return TYPES[n.type].label + (same.length > 1 ? " " + (same.indexOf(n) + 1) : ""); };
+
+const value = t => { t = t.trim().replace(/^["']|["']$/g, ""); return t !== "" && !isNaN(t) ? Number(t) : t; };
+const items = n => n.type === "array" ? (n.values || "").split(",").filter(x => x.trim()).map(value) : [];
+function adjacency(text){
+  const adj = {};
+  (text || "").split(",").forEach(pair => { const [a,b] = pair.split("-").map(x => x && x.trim()); if (a && b) { (adj[a] ||= []).push(b); (adj[b] ||= []).push(a); } });
+  return adj;
+}
+// Starting values typed by the user, plus 0 for any other variable the code assigns
+function variables(n){
+  const vars = {};
+  (n.init || "").split(/[;,\n]/).forEach(part => { const m = /^\s*([A-Za-z_$][\w$]*)\s*=\s*(.+?)\s*$/.exec(part); if (m) { try { vars[m[1]] = JSON.parse(m[2]); } catch(e) { vars[m[1]] = value(m[2]); } } });
+  const local = new Set([...n.code.matchAll(/(?:let|const|var)\s+([A-Za-z_$][\w$]*)/g)].map(m => m[1]));
+  for (const m of n.code.matchAll(/(?<![.\w$])([A-Za-z_$][\w$]*)\s*(?:\+\+|--|[-+*\/%]?=(?![=>]))/g))
+    if (!local.has(m[1]) && !(m[1] in vars) && !["i","array","queue","stack","map","list","bst","tree","graph","seen"].includes(m[1])) vars[m[1]] = 0;
+  return vars;
+}
+const initial = () => Object.fromEntries(state.nodes.map(n => [n.id, {items:items(n), sent:0, entries:[], tree:{root:null, kids:{}, val:{}}, seen:[], vars:variables(n)}]));
+
+/* ---------- drawing ---------- */
+const chips = (arr, sent=0) => arr.map((v,k) => `<i class="${k<sent?"sent":""}">${esc(v)}</i>`).join("") || "<em>empty</em>";
+function miniTree(t){
+  if (t.root === null) return "<em>empty</em>";
+  const pos = {}; let col = 0, deep = 0;
+  (function place(id, d){ if (id === null) return; place(t.kids[id][0], d+1); pos[id] = [col++, d]; deep = Math.max(deep, d); place(t.kids[id][1], d+1); })(t.root, 0);
+  const gap = Math.min(26, 132/col), off = (132 - col*gap)/2, X = id => off + pos[id][0]*gap + gap/2, Y = id => pos[id][1]*26 + 12;
+  let lines = "", dots = "";
+  for (const id in pos) {
+    for (const c of t.kids[id]) if (c !== null) lines += `<path d="M${X(id)} ${Y(id)}L${X(c)} ${Y(c)}" stroke="var(--line)" stroke-width="2"/>`;
+    dots += `<circle cx="${X(id)}" cy="${Y(id)}" r="10" fill="var(--soft)" stroke="var(--accent)"/><text x="${X(id)}" y="${Y(id)+3.5}">${esc(t.val[id])}</text>`;
+  }
+  return `<svg width="132" height="${deep*26+24}">${lines}${dots}</svg>`;
+}
+function miniGraph(adj, seen){
+  const keys = Object.keys(adj).sort(), at = {};
+  if (!keys.length) return "<em>no edges</em>";
+  keys.forEach((k,j) => { const a = -Math.PI/2 + j*2*Math.PI/keys.length; at[k] = [66 + 48*Math.cos(a), 56 + 44*Math.sin(a)]; });
+  let lines = "", dots = "";
+  for (const a of keys) for (const b of adj[a]) if (a < b) lines += `<path d="M${at[a]}L${at[b]}" stroke="var(--line)" stroke-width="2"/>`;
+  for (const k of keys) dots += `<circle cx="${at[k][0]}" cy="${at[k][1]}" r="10" fill="${seen.includes(k)?"var(--soft)":"var(--panel)"}" stroke="var(--accent)"/><text x="${at[k][0]}" y="${at[k][1]+3.5}">${esc(k)}</text>`;
+  return `<svg width="132" height="112">${lines}${dots}</svg>`;
+}
+function body(n){
+  const s = view[n.id];
+  if (!s) return "";
+  const vars = Object.entries(s.vars).map(([k,v]) => `<i>${esc(k)} = ${esc(JSON.stringify(v))}</i>`).join("");
+  return shape(n, s) + (vars && n.type !== "code" ? `<div class="data">${vars}</div>` : "") + (n.type === "code" ? vars : "");
+}
+function shape(n, s){
+  if (n.type === "array") return chips(s.items, s.sent);
+  if (n.type === "queue") return `<small>front</small>${chips(s.items)}<small>back</small>`;
+  if (n.type === "stack") return `<small>bottom</small>${chips(s.items)}<small>top</small>`;
+  if (n.type === "list") return s.items.length ? s.items.map(v => `<i>${esc(v)}</i>`).join("→") : "<em>empty</em>";
+  if (n.type === "map") return chips(s.entries.map(([k,v]) => k + ":" + v));
+  if (n.type === "bst" || n.type === "tree") return miniTree(s.tree);
+  if (n.type === "graph") return miniGraph(adjacency(n.edges), s.seen.map(String));
+  return "";
+}
+const width = () => $("canvas").clientWidth || 326;
+function render(){
+  const W = width();
+  $("nodes").innerHTML = state.nodes.map(n => {
+    const x = Math.max(4, Math.min(n.x, W - WIDE - 4));
+    const code = n.type === "code" ? `<pre>${esc(n.code)}</pre>` : "";
+    return `<div class="node${sel===n.id?" sel":""}${active===n.id?" on":""}" data-id="${n.id}" style="left:${x}px;top:${n.y}px"><button class="port in" aria-label="Input of ${nameOf(n)}">in</button><h3>${nameOf(n)}</h3>${code}<div class="data">${body(n)}</div><button class="port out${armed===n.id?" armed":""}" aria-label="Output of ${nameOf(n)}">out</button></div>`;
+  }).join("");
+  let h = 440;
+  document.querySelectorAll(".node").forEach(el => h = Math.max(h, el.offsetTop + el.offsetHeight + 80));
+  $("canvas").style.height = h + "px";
+  $("empty").hidden = state.nodes.length > 0;
+  drawWires();
+}
+const el = id => document.querySelector(`.node[data-id="${id}"]`);
+function curve(w){
+  const a = el(w.from), b = el(w.to);
+  const s = [a.offsetLeft + WIDE/2, a.offsetTop + a.offsetHeight], t = [b.offsetLeft + WIDE/2, b.offsetTop];
+  if (t[1] > s[1] + 16) { const m = (t[1]-s[1])/2; return [s, [s[0], s[1]+m], [t[0], t[1]-m], t]; }
+  const edge = Math.max(s[0], t[0]) >= width()/2 ? width() + 8 : -8;   // loop back round the side
+  return [s, [edge, s[1]+55], [edge, t[1]-55], t];
+}
+const point = (c, u) => [0,1].map(k => (1-u)**3*c[0][k] + 3*(1-u)**2*u*c[1][k] + 3*(1-u)*u*u*c[2][k] + u**3*c[3][k]);
+const path = c => `M${c[0]}C${c[1]} ${c[2]} ${c[3]}`;
+function drawWires(){
+  $("wires").innerHTML = state.wires.map(w => { const d = path(curve(w)); return `<path class="wire${sel===w.id?" sel":""}" d="${d}"/><path class="hit" d="${d}" data-w="${w.id}"/>`; }).join("");
+  drawOver();
+}
+function drawOver(){
+  const W = width();
+  let out = "";
+  for (const w of state.wires) {
+    const text = labels[w.id]; if (!text) continue;
+    const c = curve(w), [x,y] = point(c, c[3][1] > c[0][1] + 16 ? .5 : .74), wide = Math.max(...text.map(t => t.length))*6.4 + 12, high = text.length*13 + 7;
+    const cx = Math.max(wide/2+2, Math.min(W - wide/2 - 2, x));
+    out += `<rect x="${cx-wide/2}" y="${y-high/2}" width="${wide}" height="${high}" rx="6"/>` + text.map((t,k) => `<text x="${cx}" y="${y-high/2+14+k*13}">${esc(t)}</text>`).join("");
+  }
+  if (token) out += `<circle cx="${token.x}" cy="${token.y}" r="14"/><text class="tok" style="fill:#fff" x="${token.x}" y="${token.y+4}">${esc(String(token.v).slice(0,4))}</text>`;
+  if (drag && drag.kind === "wire" && drag.moved) out += `<path d="M${drag.start}L${drag.end}" stroke="var(--hot)" stroke-width="2.5" stroke-dasharray="6 4"/>`;
+  $("over").innerHTML = out;
+}
+
+/* ---------- editing ---------- */
+const say = t => $("status").textContent = t;
+function reset(msg){
+  gen++; playing = false; busy = false; result = null; at = 0; labels = {}; token = null; active = null;
+  view = initial(); $("log").innerHTML = ""; $("run").textContent = "Run code";
+  if (msg) say(msg);
+  render();
+}
+function add(type){
+  const W = width(), cols = W >= 480 ? 3 : 2, step = (W - 8) / cols;
+  let x, y, k = 0;
+  do { x = Math.round(4 + (k % cols) * step + (step - WIDE)/2); y = 22 + Math.floor(k / cols) * 170; k++; }
+  while (state.nodes.some(n => Math.abs(n.x - x) < WIDE - 20 && Math.abs(n.y - y) < 110));
+  const n = {id:"n" + state.seq++, type, x, y, code:TYPES[type].code};
+  if (type === "array") n.values = "5, 3, 5, 8";
+  if (type === "graph") n.edges = "A-B, A-C, B-D, C-D, C-E";
+  if (type === "code") n.init = "sum = 0";
+  state.nodes.push(n); sel = n.id; save(); reset(`Added ${nameOf(n)}.`); editor();
+}
+function connect(from, to){
+  armed = null;
+  if (from === to) { render(); return say("A block can't connect to itself."); }
+  if (!state.wires.some(w => w.from === from && w.to === to)) state.wires.push({id:"w" + state.seq++, from, to});
+  save(); reset(`Connected ${nameOf(byId(from))} → ${nameOf(byId(to))}.`);
+}
+function arm(id){
+  armed = armed === id ? null : id; render();
+  say(armed ? "Now tap the block that should receive the data." : "Cancelled.");
+}
+function select(id){ sel = id; render(); editor(); }
+function editor(){
+  const box = $("editor"), n = byId(sel), w = state.wires.find(x => x.id === sel);
+  if (w) {
+    box.innerHTML = `<h2>Wire: ${nameOf(byId(w.from))} → ${nameOf(byId(w.to))}</h2><p><button id="remove">Remove wire</button></p>`;
+    $("remove").onclick = () => { state.wires = state.wires.filter(x => x.id !== w.id); sel = null; save(); reset("Wire removed."); editor(); };
+    return;
+  }
+  if (!n) { box.innerHTML = `<h2>Block code</h2><p class="muted">Tap a block to edit its values and code. Drag to move it. Tap a wire to remove it.</p>`; return; }
+  const field = n.type === "array" ? ["values","Values, separated by commas"] : n.type === "graph" ? ["edges","Edges, such as A-B, A-C"] : n.type === "code" ? ["init","Starting values"] : null;
+  box.innerHTML = `<h2>${nameOf(n)}</h2><p class="muted">${TYPES[n.type].help}</p>` +
+    (field ? `<label for="field">${field[1]}</label><input id="field" value="${esc(n[field[0]] || "")}" autocapitalize="off" autocorrect="off">` : "") +
+    `<label for="code">Runs each time a value i arrives</label><textarea id="code" spellcheck="false" autocapitalize="off" autocorrect="off" autocomplete="off"></textarea><button id="remove">Delete block</button>`;
+  $("code").value = n.code;
+  $("code").oninput = () => { n.code = $("code").value; save(); reset("Code changed. Run it again."); };
+  if (field) $("field").oninput = () => { n[field[0]] = $("field").value; save(); reset("Values changed. Run it again."); };
+  $("remove").onclick = () => { state.nodes = state.nodes.filter(x => x.id !== n.id); state.wires = state.wires.filter(x => x.from !== n.id && x.to !== n.id); sel = null; armed = null; save(); reset("Block deleted."); editor(); };
+}
+
+const spot = e => { const r = $("canvas").getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+$("canvas").addEventListener("pointerdown", e => {
+  const node = e.target.closest(".node"), port = e.target.closest(".port"), wire = e.target.dataset?.w;
+  if (!node) { if (wire) select(wire); else if (sel || armed) { armed = null; select(null); } return; }
+  e.preventDefault();
+  const id = node.dataset.id, p = spot(e);
+  if (port && port.classList.contains("out")) drag = {kind:"wire", id, start:[node.offsetLeft + WIDE/2, node.offsetTop + node.offsetHeight], end:p, from:p};
+  else drag = {kind:"node", id, from:p, dx:p[0] - node.offsetLeft, dy:p[1] - node.offsetTop, port:!!port};
+  $("canvas").setPointerCapture(e.pointerId);
+});
+$("canvas").addEventListener("pointermove", e => {
+  if (!drag) return;
+  const p = spot(e);
+  if (Math.hypot(p[0]-drag.from[0], p[1]-drag.from[1]) > 7) drag.moved = true;
+  if (!drag.moved) return;
+  if (drag.kind === "wire") { drag.end = p; return drawOver(); }
+  const n = byId(drag.id);
+  n.x = Math.round(Math.max(4, Math.min(width() - WIDE - 4, p[0] - drag.dx))); n.y = Math.round(Math.max(16, p[1] - drag.dy));
+  const d = el(n.id); d.style.left = n.x + "px"; d.style.top = n.y + "px"; drawWires();
+});
+$("canvas").addEventListener("pointerup", e => {
+  const d = drag; drag = null;
+  if (!d) return;
+  if (d.kind === "wire") {
+    if (!d.moved) return arm(d.id);
+    const target = document.elementFromPoint(e.clientX, e.clientY)?.closest(".node");
+    if (target) connect(d.id, target.dataset.id); else drawOver();
+  } else if (d.moved) { save(); render(); }
+  else if (armed && armed !== d.id) connect(armed, d.id);
+  else select(d.id);
+});
+$("canvas").addEventListener("pointercancel", () => { drag = null; render(); });
+// Keyboard: ports are buttons
+$("canvas").addEventListener("click", e => {
+  const port = e.target.closest(".port"); if (!port || e.detail !== 0) return;
+  const id = port.closest(".node").dataset.id;
+  if (port.classList.contains("out")) arm(id); else if (armed) connect(armed, id);
+});
+
+/* ---------- running ---------- */
+// Phone keyboards insert curly quotes, which JavaScript rejects
+const tidy = s => s.replace(/[\u2018\u2019]/g,"'").replace(/[\u201C\u201D]/g,'"');
+// Adds probes round simple "name = expression;" lines so the values can be shown
+function instrument(code){
+  const lines = code.split("\n"), bare = l => l.replace(/\/\/.*$/, "").trim();
+  let prev = "";
+  return lines.map((line, k) => {
+    const t = bare(line), safe = prev === "" || /[;{}]$/.test(prev) || /^(return\b|[\w$.]+\s*=[^{]*[\w$)\]]$)/.test(prev);
+    if (t) prev = t;
+    if (!safe || !t) return line;
+    const step = /^([A-Za-z_$][\w$]*)\s*(\+\+|--)\s*;?$/.exec(t);
+    const m = step ? [t, step[1], step[2][0], "1"] : /^(?:(?:let|const|var)\s+)?([A-Za-z_$][\w$]*)\s*([-+*\/%]?)=(?![=>])\s*([^;{}]+?)\s*;?$/.exec(t);
+    if (!m || /["'`]|=>/.test(m[3])) return line;
+    if (!t.endsWith(";")) {   // leave statements that run on to another line alone
+      const next = lines.slice(k+1).map(bare).find(x => x) || "";
+      const open = (m[3].match(/[(\[]/g) || []).length - (m[3].match(/[)\]]/g) || []).length;
+      if (open || /[-+*\/%&|^=<>!?:,.]$/.test(m[3]) || /^[-+*\/%&|^=<>?:.,(\[]/.test(next)) return line;
+    }
+    const [, name, op, expr] = m, full = op ? `${name} ${op} ${/^[\w$.]+$/.test(expr) ? expr : "(" + expr + ")"}` : expr;
+    const skip = ["true","false","null","undefined","new","typeof","Math"];
+    const ids = [...new Set((full.match(/(?<![.\w$])[A-Za-z_$][\w$]*(?![\w$]|\s*[(:.\[])/g) || []).filter(x => !skip.includes(x)))];
+    return `;__before(${JSON.stringify(name)}, ${JSON.stringify(full)}, {${ids.map(x => `${JSON.stringify(x)}: typeof ${x} !== "undefined" ? ${x} : undefined`).join(",")}});\n${line}\n;__after(${name});`;
+  }).join("\n");
+}
+function work(source){
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(new Blob([source], {type:"text/javascript"}));
+    const w = new Worker(url);
+    const done = (fn, v) => { clearTimeout(t); w.terminate(); URL.revokeObjectURL(url); fn(v); };
+    const t = setTimeout(() => done(reject, new Error("Timed out. Is there a loop that never ends?")), 2500);
+    w.onmessage = e => done(resolve, e.data);
+    w.onerror = e => { e.preventDefault(); done(reject, new Error(e.message || "The code could not be read")); };
+  });
+}
+const wrap = code => `function(__s, __before, __after) { with (__s) {\n${code}\n} }`;
+async function prepare(){
+  if (result) return true;
+  if (!state.nodes.some(n => n.type === "array" && items(n).length && state.wires.some(w => w.from === n.id))) { say("Add an Array with values and connect its output. Data starts there."); return false; }
+  const spec = {nodes:state.nodes.map(n => ({id:n.id, type:n.type, name:nameOf(n), items:items(n), adj:adjacency(n.edges), vars:variables(n)})), wires:state.wires};
+  const id = gen;
+  try {
+    const out = await work(`const FNS = {${state.nodes.map(n => `${JSON.stringify(n.id)}: ${wrap(instrument(tidy(n.code)))}`).join(",\n")}};\n${$("engine").textContent}\npostMessage(engine(${JSON.stringify(spec)}, FNS));`);
+    if (id !== gen) return false;
+    result = out; return true;
+  } catch (e) {
+    for (const n of state.nodes) {
+      try { await work(`const f = ${wrap(tidy(n.code))}; postMessage(1);`); }
+      catch (err) { say(`Check the code in ${nameOf(n)}: ${err.message.replace("Uncaught ", "")}`); return false; }
+    }
+    say(e.message); return false;
+  }
+}
+const wait = ms => new Promise(r => setTimeout(r, ms));
+const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+function fly(wire, v, ms){
+  return new Promise(resolve => {
+    const id = gen, c = curve(wire); let begin = null;
+    const frame = now => {
+      if (id !== gen) return resolve();
+      begin ??= now;
+      const u = Math.min(1, (now - begin)/ms), [x,y] = point(c, u);
+      token = {x, y, v}; drawOver();
+      if (u < 1) requestAnimationFrame(frame); else { token = null; resolve(); }
+    };
+    requestAnimationFrame(frame);
+  });
+}
+async function move(){
+  const id = gen, fr = result.frames[at], wire = state.wires.find(w => w.id === fr.wire), from = byId(fr.from), to = byId(fr.to);
+  view = fr.before; active = fr.from; delete labels[wire.id]; render();
+  const [x,y] = point(curve(wire), .5), box = $("canvas").getBoundingClientRect();
+  if (box.top + y < 60 || box.top + y > innerHeight - 170) scrollBy({top:box.top + y - innerHeight*.4, behavior:"smooth"});
+  say(`${fr.v} leaves ${nameOf(from)} for ${nameOf(to)}`);
+  await fly(wire, fr.v, still ? 60 : 900/speed);
+  if (id !== gen) return;
+  const short = t => t.length > 34 ? t.slice(0,33) + "…" : t;
+  const what = fr.ops.length ? fr.ops : [fr.out.length ? `passes on ${fr.out.join(", ")}` : to.type === "graph" ? "nothing new" : "stops here"];
+  view = fr.after; active = fr.to; labels[wire.id] = what.slice(0,3).map(short); at++; render();
+  say(`${nameOf(to)}: ${what.join("; ")}`);
+  const li = document.createElement("li");
+  li.textContent = `${nameOf(from)} → ${nameOf(to)}: ${fr.v} · ${what.join("; ")}`;
+  $("log").append(li); $("log").scrollTop = $("log").scrollHeight;
+}
+function finish(){
+  if (!result || at < result.frames.length) return;
+  active = null; render(); playing = false; $("run").textContent = "Run again";
+  say(result.error || `Done in ${at} moves.`);
+}
+async function ready(){
+  if (starting) return false;
+  if (result && at >= result.frames.length) reset();
+  starting = true; const ok = await prepare(); starting = false;
+  return ok;
+}
+async function run(){
+  if (playing) { playing = false; $("run").textContent = "Continue"; return; }
+  if (busy) { playing = true; $("run").textContent = "Pause"; return; }
+  if (!await ready()) return;
+  const id = gen; playing = true; busy = true; $("run").textContent = "Pause";
+  while (playing && id === gen && at < result.frames.length) { await move(); await wait(450/speed); }
+  if (id === gen) { busy = false; finish(); }
+}
+async function step(){
+  if (busy) return;
+  playing = false;
+  if (!await ready()) return;
+  const id = gen; busy = true; $("run").textContent = "Continue";
+  if (at < result.frames.length) await move();
+  if (id === gen) { busy = false; finish(); }
+}
+
+/* ---------- examples and start ---------- */
+function example(kind){
+  const W = width(), mid = Math.round((W - WIDE)/2), left = 6, right = W - WIDE - 6;
+  const make = (id, type, x, y, extra) => ({id, type, x, y, code:TYPES[type].code, ...extra});
+  const wire = (from, to) => ({id:`w${from}${to}`, from, to});
+  if (kind === "sum") state = {seq:20, nodes:[make("a","array",mid,22,{values:"5, 3, 5, 8"}), make("q","queue",mid,170), make("c","code",mid,318,{init:"sum = 0"}), make("m","map",mid,510), make("l","list",mid,660)], wires:[wire("a","q"), wire("q","c"), wire("c","m"), wire("m","l")]};
+  if (kind === "bfs") state = {seq:20, nodes:[make("a","array",mid,22,{values:"A"}), make("q","queue",mid,160), make("l","list",left,330), make("g","graph",right,330,{edges:"A-B, A-C, B-D, C-D, C-E"})], wires:[wire("a","q"), wire("q","g"), wire("g","q"), wire("q","l")]};
+  if (kind === "bst") state = {seq:20, nodes:[make("a","array",mid,22,{values:"50, 30, 70, 20, 40"}), make("t","bst",mid,180), make("l","list",mid,400)], wires:[wire("a","t"), wire("t","l")]};
+  sel = null; armed = null; save(); reset("Example loaded. Press Run code."); editor();
+}
+
+function start(data){
+  let saved = data && data.nodes ? data : null;
+  if (!saved) try { saved = JSON.parse(localStorage.getItem(KEY)); } catch(e){}
+  if (saved && saved.nodes) state = saved;
+  $("palette").innerHTML = Object.entries(TYPES).map(([k,t]) => `<button data-t="${k}">+ ${t.label}</button>`).join("");
+  $("palette").onclick = e => { const b = e.target.closest("[data-t]"); if (b) add(b.dataset.t); };
+  $("example").onchange = () => { if ($("example").value) example($("example").value); $("example").value = ""; };
+  let sure = false;
+  $("clear").onclick = () => {
+    if (!sure) { sure = true; $("clear").textContent = "Tap again to clear"; setTimeout(() => { sure = false; $("clear").textContent = "Clear canvas"; }, 3000); return; }
+    sure = false; $("clear").textContent = "Clear canvas"; state = {nodes:[], wires:[], seq:1}; sel = armed = null; save(); reset("Canvas cleared."); editor();
+  };
+  $("run").onclick = run; $("step").onclick = step;
+  $("reset").onclick = () => reset("Back to the start.");
+  $("speed").onclick = () => { speed = speed === 1 ? 2 : speed === 2 ? 0.5 : 1; $("speed").textContent = `Speed ${speed}×`; };
+  addEventListener("resize", render);
+  view = initial(); render(); editor();
+}
+window.claude?.hot?.snapshot(() => state);
+window.claude?.hot?.ready ? window.claude.hot.ready(start) : start(window.claude?.hot?.data ?? {});
+</script>
+</body>
+</html>

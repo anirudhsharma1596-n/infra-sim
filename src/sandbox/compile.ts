@@ -1,6 +1,7 @@
 // Turns the learner's code into a function. This evaluates the code, so the app
 // only ever calls it inside the sandbox worker.
 import { parse } from 'acorn'
+import type { DsaHost } from '../dsa/engine/run.ts'
 import type { LabFunction } from '../engine/labs/types.ts'
 import { SimError } from '../engine/logic/errors.ts'
 import type { Handle } from '../engine/logic/types.ts'
@@ -46,3 +47,7 @@ export function lineOf(error: unknown, id: string): number | null {
   const found = new RegExp(`sim-${id}\\.js:(\\d+):\\d+`).exec(stack)
   return found ? Number(found[1]) : null
 }
+
+/** The function a DSA canvas block's source is. It is already wrapped. */
+export const loadBlock = (id: string, source: string) =>
+  (0, eval)(`${source}\n//# sourceURL=${sourceName(id)}`) as ReturnType<DsaHost['load']>

@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest'
+import { example as dsaExample } from '../../src/dsa/engine/examples.ts'
 import { streaming } from '../../src/scenarios/streaming/index.ts'
 import { useDesignStore } from '../../src/store/designStore.ts'
 
@@ -103,6 +104,36 @@ describe('code', () => {
     store().replace(imported)
     store().markReviewed()
     expect(store().project.nodes[1]).not.toHaveProperty('unreviewed')
+  })
+})
+
+describe('a DSA component', () => {
+  const algo = () => store().project.nodes.find((node) => node.id === 'algo')!
+  const theirs = { ...dsaExample('twosum'), name: 'Two sum' }
+  const mine = { ...dsaExample('sum'), name: 'Two sum' }
+
+  it('takes a newer version as one undo step', () => {
+    store().add('algorithm', { x: 200, y: 0 }, {}, theirs)
+    store().setAlgorithm('algo', mine)
+    expect(algo().algorithm).toEqual(mine)
+    store().undo()
+    expect(algo().algorithm).toEqual(theirs)
+    store().redo()
+    expect(algo().algorithm).toEqual(mine)
+  })
+
+  it('from a file still has to be asked about after undoing to it', () => {
+    store().add('algorithm', { x: 200, y: 0 }, {}, theirs)
+    const imported = structuredClone(store().project)
+    Object.assign(imported.nodes[1]!, { unreviewed: true })
+    store().replace(imported)
+
+    store().setAlgorithm('algo', mine)
+    expect(algo()).not.toHaveProperty('unreviewed')
+    store().undo()
+    expect(algo()).toMatchObject({ algorithm: theirs, unreviewed: true })
+    store().redo()
+    expect(algo()).not.toHaveProperty('unreviewed')
   })
 })
 

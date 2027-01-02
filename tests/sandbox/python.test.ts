@@ -1,10 +1,11 @@
 import { beforeAll, describe, expect, it } from 'vitest'
+import { example as dsaExample } from '../../src/dsa/engine/examples.ts'
 import { labs } from '../../src/engine/labs/index.ts'
 import { runLab } from '../../src/engine/labs/types.ts'
 import { VirtualClock } from '../../src/engine/logic/clock.ts'
 import { runLogic } from '../../src/engine/logic/run.ts'
 import type { Call, LogicJob, LogicRequest } from '../../src/engine/logic/types.ts'
-import { lineOf } from '../../src/sandbox/compile.ts'
+import { lineOf, loadBlock } from '../../src/sandbox/compile.ts'
 import { createPython, type PythonRuntime } from '../../src/sandbox/python.ts'
 import { loadPythonForTests } from './micropython.ts'
 
@@ -59,6 +60,42 @@ const app = (body: string) => `async def handle(req, send, memory):\n${body}\n`
 const flatten = (call: Call): Call[] => [call, ...call.calls.flatMap(flatten)]
 
 describe('a handler written in Python', () => {
+  // The component's blocks are JavaScript, whatever the server is written in.
+  it('calls a DSA component and gets its list back', async () => {
+    const [result] = await runLogic(
+      {
+        kind: 'tests',
+        seed: 1,
+        design: {
+          nodes: [
+            ...nodes({
+              gateway: forward,
+              app: app(`    return await send('algo', [2, 7, 11, 15])`),
+            }),
+            {
+              id: 'algo',
+              type: 'algorithm',
+              code: '',
+              algorithm: { ...dsaExample('twosum'), name: 'Two sum' },
+            },
+          ],
+          edges: [...edges, { from: 'app', to: 'algo' }],
+        },
+        requests: [request],
+        data: { database: {}, storage: {}, recommendations: [] },
+      },
+      {
+        clock: new VirtualClock(),
+        nextTurn: () => new Promise<void>((resolve) => setImmediate(resolve)),
+        load: python.loadHandler,
+        loadBlock,
+        lineOf,
+      },
+    )
+    expect(result!.error).toBeNull()
+    expect(result!.response).toEqual({ status: 200, body: [2, 7] })
+  })
+
   it('gets the request as a dict, calls other components and answers', async () => {
     const [result] = await run({
       app: app(`    stored = await send('db', {'op': 'get', 'key': 'a'})

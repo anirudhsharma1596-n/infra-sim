@@ -18,18 +18,22 @@ interface TabProps {
   icon: ReactNode
   selected: boolean
   onClick: () => void
+  /** Less space round it, where many tabs share a narrow panel. */
+  tight?: boolean
   children: ReactNode
 }
 
-export function Tab({ tone, icon, selected, onClick, children }: TabProps) {
+export function Tab({ tone, icon, selected, onClick, tight, children }: TabProps) {
   const [idle, chosen] = tones[tone]
   return (
     <button
       type="button"
       aria-pressed={selected}
       onClick={onClick}
-      className={`-mb-px flex min-w-0 cursor-pointer items-center gap-1.5 rounded-t-lg border-b-2 px-2.5 py-1.5 text-sm focus-visible:outline-2 ${
-        selected ? `font-semibold ${chosen}` : 'border-transparent text-muted hover:bg-page hover:text-ink'
+      className={`-mb-px flex min-w-0 cursor-pointer items-center rounded-t-lg border-b-2 py-1.5 text-sm focus-visible:outline-2 ${tight ? 'gap-1 px-1.5' : 'gap-1.5 px-2.5'} ${
+        selected
+          ? `font-semibold ${chosen}`
+          : 'border-transparent text-muted hover:bg-page hover:text-ink'
       }`}
     >
       <span aria-hidden="true" className={`flex shrink-0 ${idle}`}>

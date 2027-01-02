@@ -116,6 +116,25 @@ const onLambda = (timeoutS: number): ParamDef[] => [
 
 export const settings: Record<ComponentType, ParamDef[]> = {
   users: [],
+  algorithm: [
+    {
+      key: 'items',
+      label: 'Items in each call, in the load test',
+      kind: 'number',
+      default: 1000,
+      min: 1,
+      max: 1000,
+      integer: true,
+      help: 'The load test counts the steps your algorithm takes on this many made-up values, and takes each to cost the server about 1 µs (estimate).',
+    },
+    {
+      key: 'keeps',
+      label: 'Keeps its data between calls',
+      kind: 'toggle',
+      default: false,
+      help: 'Off: every call starts empty, as a test does. On: each server keeps its own, so two servers don’t see the same data, and a restart loses it.',
+    },
+  ],
   websocket: [
     {
       key: 'connections',

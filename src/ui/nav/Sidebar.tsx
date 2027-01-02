@@ -1,14 +1,16 @@
 // The boxes that can be put on the canvas, one line each, by menu. A box with
-// several types opens into them.
+// several types opens into them, and DSA components are those saved so far.
 import { components } from '../../catalog/index.ts'
 import type { ComponentType } from '../../catalog/types.ts'
+import { useComponentStore } from '../../dsa/store/componentStore.ts'
+import type { DsaComponent } from '../../dsa/engine/types.ts'
 import { useDesignStore } from '../../store/designStore.ts'
 import { useNavStore } from '../../store/navStore.ts'
 import { DRAG_TYPE, dragData } from '../canvas/dragType.ts'
 import { ComponentIcon } from '../ComponentIcon.tsx'
 import { sections, typesOf } from './sections.ts'
 
-type Add = (type: ComponentType, params?: Record<string, unknown>) => void
+type Add = (type: ComponentType, params?: Record<string, unknown>, algorithm?: DsaComponent) => void
 
 const line = 'flex items-center gap-2 rounded-md px-1 py-1 text-left text-sm hover:bg-page'
 
@@ -31,7 +33,9 @@ export function Sidebar({ onAdd }: { onAdd: Add }) {
           </summary>
           <div className="mt-0.5 flex flex-col">
             {parts.map((type) =>
-              typesOf[type] ? (
+              type === 'algorithm' ? (
+                <Algorithms key={type} onAdd={onAdd} />
+              ) : typesOf[type] ? (
                 <Kinds key={type} type={type} onAdd={onAdd} />
               ) : (
                 <Box key={type} type={type} onAdd={onAdd} />
@@ -42,6 +46,34 @@ export function Sidebar({ onAdd }: { onAdd: Add }) {
       ))}
     </nav>
   )
+}
+
+/** One line for each canvas saved as a component. */
+function Algorithms({ onAdd }: { onAdd: Add }) {
+  const saved = useComponentStore((state) => state.saved)
+
+  if (!saved.length) {
+    return <p className="px-1 py-1 text-xs text-muted">None yet. Save one on the DSA canvas.</p>
+  }
+
+  return saved.map((component) => (
+    <button
+      key={component.name}
+      type="button"
+      draggable
+      aria-label={`Add DSA component: ${component.name}`}
+      title={components.algorithm.help}
+      onClick={() => onAdd('algorithm', undefined, component)}
+      onDragStart={(event) => {
+        event.dataTransfer.setData(DRAG_TYPE, dragData('algorithm', component.name))
+        event.dataTransfer.effectAllowed = 'copy'
+      }}
+      className={`${line} cursor-grab`}
+    >
+      <ComponentIcon type="algorithm" size="menu" />
+      <span className="min-w-0 break-words">{component.name}</span>
+    </button>
+  ))
 }
 
 /** A box with several types: it opens into one line for each. */

@@ -2,13 +2,18 @@ import { Handle, Position, type Node, type NodeProps } from '@xyflow/react'
 import { memo } from 'react'
 import { components } from '../../catalog/index.ts'
 import type { ComponentType, Provider } from '../../catalog/types.ts'
-import { displayName } from '../../engine/design.ts'
 import type { NodeTick } from '../../engine/load/types.ts'
 import { ComponentIcon } from '../ComponentIcon.tsx'
 import { loadLevel } from '../loadLevel.ts'
 
 export type CanvasNode = Node<
-  { componentType: ComponentType; provider: Provider; load?: NodeTick; tag?: string },
+  {
+    componentType: ComponentType
+    title: string
+    provider: Provider
+    load?: NodeTick
+    tag?: string
+  },
   'component'
 >
 
@@ -17,7 +22,7 @@ export const ComponentNode = memo(function ComponentNode({
   data,
   selected,
 }: NodeProps<CanvasNode>) {
-  const { componentType, provider, load, tag } = data
+  const { componentType, title, provider, load, tag } = data
   const level = load && loadLevel(load, componentType)
   // The virtual network handles no requests, so nothing connects to it.
   const setting = components[componentType].runtime === 'setting'
@@ -37,16 +42,14 @@ export const ComponentNode = memo(function ComponentNode({
           {tag}
         </span>
       )}
-      {components[componentType].runtime === 'user-code' && (
+      {(components[componentType].runtime === 'user-code' || componentType === 'algorithm') && (
         <span className="absolute -top-2 right-2 rounded border border-line bg-surface px-1 text-[10px] text-muted">
           your code
         </span>
       )}
       <ComponentIcon type={componentType} size="box" />
       <div className="flex min-w-0 flex-col">
-        <span className="truncate text-sm font-semibold">
-          {displayName({ id, type: componentType })}
-        </span>
+        <span className="truncate text-sm font-semibold">{title}</span>
         {componentType !== 'users' && (
           <span className="truncate text-xs text-muted">
             {components[componentType].name[provider]}

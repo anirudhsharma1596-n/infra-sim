@@ -2,6 +2,7 @@
 // learner's code) finds every path a request can take. The load engine then
 // pushes traffic along those paths.
 import type { ComponentType } from '../../catalog/types.ts'
+import type { DsaDesign } from '../../dsa/engine/types.ts'
 import type { CodeError, LogicRequest, ScenarioData } from '../logic/types.ts'
 import type { Charge, CostReport } from '../cost/cost.ts'
 import type { NetworkRules } from '../network.ts'
@@ -14,6 +15,17 @@ export type Side = 'read' | 'write'
 
 /** What there are many of, so that each has its own key. */
 export type Items = 'videos' | 'users' | 'items'
+
+/** One call to a DSA component, and what it takes. */
+export interface Work {
+  /** The DSA component's box. */
+  component: string
+  /** How many made-up values it was measured on. */
+  items: number
+  steps: number
+  /** More steps than could be counted. */
+  over?: boolean
+}
 
 /** One visit on a path. Calls in one stage run at the same time. */
 export interface Visit {
@@ -46,6 +58,8 @@ export interface Visit {
   error?: boolean
   /** A second try, or something a second try led to. */
   repeat?: boolean
+  /** The DSA components it runs while it is here, one entry for each call. */
+  work?: Work[]
 }
 
 /** Something that can go either way, and so splits a request's path. */
@@ -123,12 +137,14 @@ export interface ProfileJob {
   language?: 'python'
   seed: number
   design: {
-    nodes: { id: string; type: ComponentType; code: string }[]
+    nodes: { id: string; type: ComponentType; code: string; algorithm?: DsaDesign }[]
     edges: ProjectEdge[]
     network?: NetworkRules
   }
   requests: LoadRequest[]
   data: ScenarioData
+  /** How many values to measure each DSA component with, by its id. */
+  measure?: Record<string, number>
   /** Set when a Cache runs the learner's eviction code, which is then tried. */
   policies?: {
     caches: { id: string; code: string; capacity: number }[]
@@ -152,6 +168,8 @@ export type NodeModel =
       instances: number
       /** Requests handled at once, across all instances. */
       servers: number
+      /** On each server: a DSA component's work can't go faster than these. */
+      vcpus?: number
       serviceMs: number
       /** Sigma of the log-normal service time. */
       spread: number
@@ -324,6 +342,8 @@ export interface LoadInput {
   /** Present when a Cache runs the learner's eviction code. */
   policies?: PolicyResult
   hopMs: number
+  /** The time one step of a DSA component takes a server. */
+  stepMs?: number
   timeoutMs: number
   failures?: Failure[]
   changes?: LiveChange[]
@@ -442,6 +462,8 @@ export interface LoadResult {
     types: Record<string, TypeSummary>
     nodes: Record<string, NodeSummary>
   }
+  /** Each DSA component that is run, by the box that runs it. */
+  work?: (Work & { caller: string; ms: number })[]
   /** Where tokens are counted: about how many each request sends a model. */
   tokens?: { component: string; perRequest: number }[]
   /** Share of lookups that hit, at the busiest second. */

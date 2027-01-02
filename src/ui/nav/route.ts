@@ -3,8 +3,8 @@ import { useSyncExternalStore } from 'react'
 import { labIds, type LabId } from '../../engine/labs/index.ts'
 import type { ScenarioId } from '../../scenarios/index.ts'
 
-/** The Problems page, a challenge's canvas, or a lab. */
-export type Route = 'problems' | ScenarioId | LabId
+/** The Problems page, a challenge's canvas, a lab, or the DSA canvas. */
+export type Route = 'problems' | ScenarioId | LabId | 'dsa'
 
 const addresses: Record<Route, string> = {
   problems: '#/',
@@ -18,6 +18,7 @@ const addresses: Record<Route, string> = {
   livechat: '#/livechat',
   chatbot: '#/chatbot',
   blank: '#/blank',
+  dsa: '#/dsa',
   ...(Object.fromEntries(labIds.map((id) => [id, `#/lab/${id}`])) as Record<LabId, string>),
 }
 

@@ -46,6 +46,13 @@ export const sections: Section[] = [
     group: 'ai',
     components: ['agent', 'ai-model', 'embedding-model', 'vector-db', 'tool'],
   },
+  // One line for each canvas saved from the DSA screen. Their icon has the
+  // colour a Code block has there.
+  {
+    title: 'DSA components',
+    group: 'ai',
+    components: ['algorithm'],
+  },
 ]
 
 /** Boxes that open into their types, and the setting each type is. */
@@ -154,6 +161,11 @@ export const catalogue: { title: string; problems: Problem[] }[] = [
   {
     title: 'DSA',
     problems: [
+      {
+        route: 'dsa',
+        label: 'DSA canvas',
+        about: 'Build an algorithm from blocks and watch the values move.',
+      },
       {
         route: 'bloom-filter',
         label: 'Bloom filter',

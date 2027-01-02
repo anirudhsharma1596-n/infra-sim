@@ -20,6 +20,7 @@ import { count } from '../format.ts'
 import { Tab } from '../Tab.tsx'
 import { useLoadTick } from '../useLoadTick.ts'
 import { pythonMessage } from '../codeNames.ts'
+import { Algorithm } from './Algorithm.tsx'
 import { LiveActions } from './LiveActions.tsx'
 import { Settings } from './Settings.tsx'
 import { Stars } from './Stars.tsx'
@@ -196,15 +197,16 @@ function NodeDetails({ node }: { node: ProjectNode }) {
         </p>
       </div>
       <p>{help}</p>
+      {node.algorithm && <Algorithm id={node.id} algorithm={node.algorithm} />}
 
-      {(runtime === 'user-code' || hasOwnPolicy(node)) && (
+      {(runtime === 'user-code' || node.algorithm || hasOwnPolicy(node)) && (
         <button
           type="button"
           className={`${button} self-start`}
           onClick={() => useDockStore.getState().openCode(node.id)}
         >
           <IconCode size={16} aria-hidden="true" className="text-tab-code" />
-          Edit its code
+          {node.algorithm ? 'See its code' : 'Edit its code'}
         </button>
       )}
       <LoadNumbers node={node} />

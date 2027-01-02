@@ -42,8 +42,8 @@ export function route(design: Design, from: string, to: string): Route {
   if (!network?.appPrivate || !source || !target) return { ok: true }
   // A consumer asks a queue for its messages, so it is the one that reaches out.
   if (source.type === 'queue') return route(design, to, from)
-  // A circuit breaker is code inside the server that calls it.
-  if (target.type === 'circuit-breaker') return { ok: true }
+  // A circuit breaker and a DSA component are code inside the server that calls.
+  if (target.type === 'circuit-breaker' || target.type === 'algorithm') return { ok: true }
   if (source.type === 'circuit-breaker') {
     const caller = design.edges.find((edge) => edge.to === from)
     if (caller) return route(design, caller.from, to)
