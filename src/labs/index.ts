@@ -13,6 +13,8 @@ import { pythonStarter as hashingPython } from './hashing/python.ts'
 import { starter as hashing } from './hashing/starter.ts'
 import { pythonStarter as limiterPython } from './limiter/python.ts'
 import { starter as limiter } from './limiter/starter.ts'
+import { pythonStarter as poolPython } from './pool/python.ts'
+import { starter as pool } from './pool/starter.ts'
 import { pythonStarter as rlhfPython } from './rlhf/python.ts'
 import { starter as rlhf } from './rlhf/starter.ts'
 import { pythonStarter as sftPython } from './sft/python.ts'
@@ -27,6 +29,7 @@ export const starters: Record<LabId, string> = {
   'cache-eviction': cache,
   'rate-limiter': limiter,
   'load-balancing': balancer,
+  'thread-pool': pool,
   'bloom-filter': bloom,
   autocomplete: trie,
   'top-k': topK,
@@ -40,6 +43,7 @@ export const pythonStarters: Record<LabId, string> = {
   'cache-eviction': cachePython,
   'rate-limiter': limiterPython,
   'load-balancing': balancerPython,
+  'thread-pool': poolPython,
   'bloom-filter': bloomPython,
   autocomplete: triePython,
   'top-k': topKPython,

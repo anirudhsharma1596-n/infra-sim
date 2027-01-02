@@ -53,7 +53,7 @@ describe('connectionProblem', () => {
 
   it('only lets Users call the CDN or the API gateway', () => {
     expect(connectionProblem(project, 'users', 'db')).toBe(
-      "Users can only call the CDN, the API gateway or a load balancer, not Database.",
+      "Users can only call the CDN, the API gateway, a load balancer, a rate limiter or a WebSocket, not Database.",
     )
   })
 

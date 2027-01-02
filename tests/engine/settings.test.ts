@@ -158,7 +158,7 @@ describe('where numbers come from', () => {
       expect(fact.source).toMatch(
         /^https:\/\/([a-z0-9-]+\.)*(aws\.amazon|amazonaws|awsstatic)\.com\//,
       )
-      expect(fact.checkedOn).toBe('2027-01-01')
+      expect(['2027-01-01', '2027-01-02']).toContain(fact.checkedOn)
     }
   })
 

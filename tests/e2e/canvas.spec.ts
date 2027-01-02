@@ -68,7 +68,7 @@ test('a refused connection says why', async ({ page }) => {
 
   await connectFromPanel(page, 'users', 'db')
   await expect(page.getByRole('alert')).toContainText(
-    'Users can only call the CDN, the API gateway or a load balancer, not Database.',
+    'Users can only call the CDN, the API gateway, a load balancer, a rate limiter or a WebSocket, not Database.',
   )
 
   await page.getByRole('button', { name: 'Dismiss message' }).click()

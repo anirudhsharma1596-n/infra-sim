@@ -1,0 +1,99 @@
+{
+  "version": 1,
+  "scenarioId": "tickets",
+  "provider": "aws",
+  "seed": 1,
+  "nodes": [
+    {
+      "id": "users",
+      "type": "users",
+      "x": 0,
+      "y": 0,
+      "params": {
+        "aws": {},
+        "azure": {}
+      }
+    },
+    {
+      "id": "lb",
+      "type": "load-balancer",
+      "x": 240,
+      "y": 0,
+      "params": {
+        "aws": {},
+        "azure": {}
+      }
+    },
+    {
+      "id": "app",
+      "type": "app-server",
+      "x": 480,
+      "y": 0,
+      "params": {
+        "aws": {
+          "instances": 4,
+          "zones": "2"
+        },
+        "azure": {}
+      },
+      "code": "async function handle(req, send, memory) {\n  const key = 'show:' + req.show\n\n  if (req.path === '/left') {\n    // Everyone asks this, over and over. A count a second old will do.\n    const cached = await send('cache', { op: 'get', key })\n    if (cached.status === 200) return cached\n    const found = await send('db', { op: 'get', key })\n    if (found.status === 200) {\n      await send('cache', { op: 'set', key, value: found.body, ttlSeconds: 1 })\n    }\n    return found\n  }\n\n  // The database checks and takes the ticket in one step, so no two can get the\n  // same one. It answers 409 when there is none left to take.\n  const taken = await send('db', { op: 'add', key, field: 'left', amount: -1, min: 0 })\n  if (taken.status !== 200) return taken\n\n  const ticket = 'ticket:' + req.show + ':' + req.token\n  const saved = await send('db', { op: 'put', key: ticket, value: true })\n  return saved.status === 200 ? { status: 201 } : saved\n}\n",
+      "python": "async def handle(req, send, memory):\n    key = 'show:' + req['show']\n\n    if req['path'] == '/left':\n        # Everyone asks this, over and over. A count a second old will do.\n        cached = await send('cache', {'op': 'get', 'key': key})\n        if cached['status'] == 200:\n            return cached\n        found = await send('db', {'op': 'get', 'key': key})\n        if found['status'] == 200:\n            await send('cache', {'op': 'set', 'key': key, 'value': found['body'], 'ttlSeconds': 1})\n        return found\n\n    # The database checks and takes the ticket in one step, so no two can get the\n    # same one. It answers 409 when there is none left to take.\n    taken = await send('db', {'op': 'add', 'key': key, 'field': 'left', 'amount': -1, 'min': 0})\n    if taken['status'] != 200:\n        return taken\n\n    ticket = 'ticket:' + req['show'] + ':' + req['token']\n    saved = await send('db', {'op': 'put', 'key': ticket, 'value': True})\n    return {'status': 201} if saved['status'] == 200 else saved\n"
+    },
+    {
+      "id": "cache",
+      "type": "cache",
+      "x": 720,
+      "y": -70,
+      "params": {
+        "aws": {
+          "replicas": 1,
+          "zones": "2"
+        },
+        "azure": {}
+      }
+    },
+    {
+      "id": "db",
+      "type": "database",
+      "x": 720,
+      "y": 70,
+      "params": {
+        "aws": {
+          "wcu": 1500
+        },
+        "azure": {}
+      }
+    }
+  ],
+  "edges": [
+    {
+      "from": "users",
+      "to": "lb"
+    },
+    {
+      "from": "lb",
+      "to": "app"
+    },
+    {
+      "from": "app",
+      "to": "cache"
+    },
+    {
+      "from": "app",
+      "to": "db"
+    }
+  ],
+  "traffic": {
+    "rps": 3000,
+    "mix": {
+      "buy": 0.2,
+      "left": 0.8
+    },
+    "durationS": 60,
+    "pattern": "steady",
+    "averageRps": 100
+  },
+  "failures": [],
+  "requests": [],
+  "records": ""
+}

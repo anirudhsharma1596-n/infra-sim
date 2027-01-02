@@ -7,8 +7,9 @@ import { cdn } from './cdn.ts'
 import { database } from './database.ts'
 import { cassandra, mongodb, postgres } from './databases.ts'
 import { loadBalancer } from './loadBalancer.ts'
-import { payment, queue } from './messaging.ts'
+import { emailSms, notifications, payment, queue, stream, websocket } from './messaging.ts'
 import { objectStorage } from './objectStorage.ts'
+import { rateLimiter } from './rateLimiter.ts'
 import type { ComponentDef, ComponentType } from './types.ts'
 import { users } from './users.ts'
 import { virtualNetwork } from './virtualNetwork.ts'
@@ -18,6 +19,8 @@ export const components: Record<ComponentType, ComponentDef> = {
   'api-gateway': apiGateway,
   cdn,
   'load-balancer': loadBalancer,
+  'rate-limiter': rateLimiter,
+  websocket,
   'app-server': appServer,
   cache,
   database,
@@ -31,6 +34,9 @@ export const components: Record<ComponentType, ComponentDef> = {
   agent,
   tool,
   queue,
+  notifications,
+  stream,
   payment,
+  'email-sms': emailSms,
   'virtual-network': virtualNetwork,
 }

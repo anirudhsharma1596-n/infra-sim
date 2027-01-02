@@ -27,7 +27,9 @@ export function Settings({ node }: { node: ProjectNode }) {
   const { numbers, warnings } = setupOf(project, node)
   // Where tokens are counted from the code, the setting for them does nothing.
   const counted = node.type === 'ai-model' && scenarioOf(project).load.countsTokens
-  const shown = settings[node.type].filter((param) => !(counted && param.key === 'tokensIn'))
+  const shown = settings[node.type].filter(
+    (param) => !(counted && param.key === 'tokensIn') && (param.when?.(values) ?? true),
+  )
 
   return (
     <>
@@ -84,7 +86,12 @@ function Setting({ id, param, values }: { id: string; param: ParamDef; values: V
     if (param.key === 'eviction' && value === 'own') void takeLabCode(id)
   }
   const value = values[param.key]!
-  const help = param.help && <span className="text-xs text-muted">{param.help}</span>
+  // A choice can say what the chosen one does.
+  const text =
+    param.kind === 'choice'
+      ? (param.options.find((option) => option.value === value)?.help ?? param.help)
+      : param.help
+  const help = text && <span className="text-xs text-muted">{text}</span>
 
   if (param.kind === 'number') {
     return (

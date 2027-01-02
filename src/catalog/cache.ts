@@ -8,5 +8,9 @@ export const cache: ComponentDef = {
   help: 'Holds recently used data in memory. A hit saves a trip to the database.',
   runtime: 'built-in',
   calls: [],
-  messages: [`{ op: 'get', key }`, `{ op: 'set', key, value, ttlSeconds }`],
+  messages: [
+    `{ op: 'get', key }`,
+    `{ op: 'set', key, value, ttlSeconds }`,
+    `{ op: 'delete', key }`,
+  ],
 }

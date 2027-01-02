@@ -272,6 +272,8 @@ export function createConditions(input: LoadInput) {
   function check(id: string, servers: Server[], fleet: Fleet, second: number) {
     // Servers lost together have the same thing to report, which is said once.
     const report = (text: string) => {
+      // Servers that ask a queue for work have no load balancer to speak of.
+      if (fleet.balancer?.pull) return
       if (!events.some((event) => event.second === second && event.text === text)) {
         say(second, text)
       }

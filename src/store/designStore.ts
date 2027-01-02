@@ -69,7 +69,7 @@ interface DesignState {
   open: (scenarioId: ScenarioId) => void
   /** Swaps in another design, such as an import, as a step that can be undone. */
   replace: (project: Project) => void
-  add: (type: ComponentType, at: design.Point) => void
+  add: (type: ComponentType, at: design.Point, params?: Record<string, unknown>) => void
   connect: (from: string, to: string) => void
   remove: (nodeIds: string[], edges: ProjectEdge[]) => void
   move: (moves: ({ id: string } & design.Point)[], dragging: boolean) => void
@@ -166,8 +166,8 @@ export const useDesignStore = create<DesignState>()((set, get) => {
       set(nothingSelected)
     },
 
-    add: (type, at) => {
-      const { project, id } = design.addNode(get().project, type, at)
+    add: (type, at, params) => {
+      const { project, id } = design.addNode(get().project, type, at, params)
       commit(project)
       set({ selectedNodes: [id], selectedEdges: [] })
     },

@@ -7,5 +7,5 @@ export const users: ComponentDef = {
   name: { aws: 'Users', azure: 'Users' },
   help: 'Where every request starts. Users can call the CDN, the API gateway or a load balancer.',
   runtime: 'source',
-  calls: ['cdn', 'api-gateway', 'load-balancer'],
+  calls: ['cdn', 'api-gateway', 'load-balancer', 'rate-limiter', 'websocket'],
 }

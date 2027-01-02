@@ -44,8 +44,11 @@ export interface Call {
 
 /** Lets a load profile decide how things turn out, so it can find every path. */
 export interface Control {
-  /** True turns this call away. `key` is given for a database call. */
-  rejects: (component: string, side: Side, key?: string) => boolean
+  /**
+   * True turns this call away. `key` is given for a database call. With `once`,
+   * one answer serves every such call in the request.
+   */
+  rejects: (component: string, side: Side, key?: string, once?: boolean) => boolean
   /** A lookup in a Cache or in memory. Undefined is a miss. */
   lookup: (holder: string, key: string, inMemory: boolean) => { value: unknown } | undefined
   wrote: (
@@ -73,6 +76,31 @@ export interface LogicRequest {
   down?: ComponentType[]
   /** Component types restarted just before it: what they held in memory is gone. */
   restarted?: ComponentType[]
+  /** More that arrive at the same moment, each handled by a server of its own. */
+  together?: LogicRequest['request'][]
+  /** What happened first. The request then starts from a fresh set of components. */
+  before?: Before
+  /** Each request, here and before, is handled by a server of its own. */
+  apart?: boolean
+}
+
+/** One thing that happens before the request a test looks at. */
+export type Step =
+  | LogicRequest['request']
+  /** A connection drops, and nobody is told. */
+  | { dies: string }
+  /** Sent at the same moment, each handled by a server of its own. */
+  | { together: LogicRequest['request'][] }
+
+export interface Before {
+  /** Requests sent first, one after another. */
+  sent: Step[]
+  /** Component types unavailable while they were sent. */
+  down?: ComponentType[]
+  /** Afterwards, components of these types lost what they held. */
+  lost?: ComponentType[]
+  /** Every reader of a stream starts again from the oldest event. */
+  replay?: boolean
 }
 
 export interface RequestRun {
@@ -82,6 +110,20 @@ export interface RequestRun {
   timeMs: number
   /** The first mistake met, in the code or the wiring. */
   error: CodeError | null
+  /** What became of the requests sent together with this one. */
+  others?: RequestRun[]
+  /** What stream readers did with what waited, before this request was sent. */
+  caughtUp?: Call[]
+  /** What was sent down open connections while this request was dealt with. */
+  pushed?: Push[]
+}
+
+/** One try at sending something to a user. */
+export interface Push {
+  to: string
+  data: unknown
+  /** 200, or 410 when the connection is gone. */
+  status: number
 }
 
 export interface ScenarioData {
@@ -125,6 +167,8 @@ export interface NodeOptions {
   toolCalls?: number
   /** The length of an embedding. */
   dimensions?: number
+  /** How many partitions a stream has. */
+  partitions?: number
 }
 
 /** Everything a logic run needs, as plain data that can be sent to the sandbox. */

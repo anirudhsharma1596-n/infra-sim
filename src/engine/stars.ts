@@ -24,6 +24,7 @@ const ZONES = ['a', 'b', 'c']
  */
 export const fixedSettings: Partial<Record<ComponentType, string[]>> = {
   'app-server': ['perInstance'],
+  websocket: ['connections', 'rateLimit'],
   'ai-model': ['requestsPerMinute', 'toolCalls', 'latencyMs', 'tokensIn', 'tokensOut'],
   'embedding-model': ['requestsPerMinute', 'latencyMs', 'tokens'],
   database: ['itemKb', 'storedGb'],
@@ -102,12 +103,24 @@ function testReasons({ tests }: Scenario, runs: RequestRun[]): string[] {
   return [`Tests ${numbers.join(', ')} and ${last} fail. Run them on the Tests tab to see why.`]
 }
 
+/** Whether messages waited longer than the challenge allows, if it says. */
+function late(
+  { component, reader }: { component: string; reader?: string },
+  waitedS: number,
+  { maxQueueWaitS: limit }: Scenario['load'],
+) {
+  if (limit === undefined || waitedS <= limit) return []
+  const what = reader ? `Events in ${component} wait up to ${count(waitedS)} s for ${reader}` : `Messages in ${component} wait up to ${count(waitedS)} s`
+  return [`${what}, and should be handled within ${limit} s.`]
+}
+
 function loadReasons(result: LoadResult, { load }: Scenario): string[] {
   return [
     ...result.errors.map(errorText),
     ...Object.values(result.summary.types).flatMap((type) =>
       targetMissed(type.label, type.p99Ms, type.errorRate, type.targetP99Ms, load.maxErrorRate),
     ),
+    ...result.queues.flatMap((queue) => late(queue, queue.oldestS, load)),
   ]
 }
 
@@ -116,13 +129,20 @@ const middle = (values: number[]) => [...values].sort((a, b) => a - b)[values.le
 /** What still misses its target once the design has had time to recover. */
 function stillMissed(result: LoadResult, { load }: Scenario): string[] {
   const after = result.ticks.slice(LOSE_AT_S + RECOVER_S)
-  return load.requests.flatMap(({ name, label, p99Ms }) => {
+  const requests = load.requests.flatMap(({ name, label, p99Ms }) => {
     const seen = after.flatMap((tick) => tick.types?.[name] ?? [])
     if (seen.length === 0) return []
     const errorRate = seen.reduce((sum, item) => sum + item.errorRate, 0) / seen.length
     const p99 = middle(seen.flatMap((item) => (item.p99Ms === null ? [] : [item.p99Ms])))
     return targetMissed(label, p99, errorRate, p99Ms, load.maxErrorRate)
   })
+  // A stream's ticks show its slowest reader, so each stream is named once.
+  const held = [...new Set(result.queues.map((queue) => queue.component))]
+  const messages = held.flatMap((component) => {
+    const ages = after.map((tick) => tick.nodes[component]?.oldestS ?? 0)
+    return late({ component }, Math.max(0, ...ages), load)
+  })
+  return [...requests, ...messages]
 }
 
 /** The likeliest reason it didn't recover, from what the run shows. */
@@ -145,8 +165,13 @@ function cause(input: LoadInput, result: LoadResult): string | null {
     return `${stale.id} has no load balancer in front, so requests still go to servers that are gone.`
   }
 
-  const full = seen.find((node) => node.ticks.some((tick) => tick.utilisation > 1))
-  if (!full) return null
+  const refusing = seen.find((node) =>
+    node.ticks.some((tick) => tick.limit && tick.rejected >= 1),
+  )
+  const full = seen.find((node) =>
+    node.ticks.some((tick) => !tick.limit && tick.utilisation > 1),
+  )
+  if (!full) return refusing ? `${refusing.id} turns away what is over its limit.` : null
   return full.fleet
     ? `The servers left in ${full.id} can’t carry the traffic.`
     : `${full.id} can’t carry the traffic that is left for it.`

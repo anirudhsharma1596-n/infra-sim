@@ -1,14 +1,18 @@
-// The boxes that can be put on the canvas, one line each, by menu.
+// The boxes that can be put on the canvas, one line each, by menu. A box with
+// several types opens into them.
 import { components } from '../../catalog/index.ts'
 import type { ComponentType } from '../../catalog/types.ts'
 import { useDesignStore } from '../../store/designStore.ts'
 import { useNavStore } from '../../store/navStore.ts'
-import { DRAG_TYPE } from '../canvas/dragType.ts'
+import { DRAG_TYPE, dragData } from '../canvas/dragType.ts'
 import { ComponentIcon } from '../ComponentIcon.tsx'
-import { sections } from './sections.ts'
+import { sections, typesOf } from './sections.ts'
 
-export function Sidebar({ onAdd }: { onAdd: (type: ComponentType) => void }) {
-  const provider = useDesignStore((state) => state.project.provider)
+type Add = (type: ComponentType, params?: Record<string, unknown>) => void
+
+const line = 'flex items-center gap-2 rounded-md px-1 py-1 text-left text-sm hover:bg-page'
+
+export function Sidebar({ onAdd }: { onAdd: Add }) {
   const closed = useNavStore((state) => state.closed)
 
   return (
@@ -26,28 +30,81 @@ export function Sidebar({ onAdd }: { onAdd: (type: ComponentType) => void }) {
             {title}
           </summary>
           <div className="mt-0.5 flex flex-col">
-            {parts.map((type) => (
-              <button
-                key={type}
-                type="button"
-                draggable
-                aria-label={`Add ${components[type].label}`}
-                // The cloud's own name for it, which the box on the canvas shows too.
-                title={components[type].name[provider]}
-                onClick={() => onAdd(type)}
-                onDragStart={(event) => {
-                  event.dataTransfer.setData(DRAG_TYPE, type)
-                  event.dataTransfer.effectAllowed = 'copy'
-                }}
-                className="flex cursor-grab items-center gap-2 rounded-md px-1 py-1 text-left text-sm hover:bg-page"
-              >
-                <ComponentIcon type={type} size="menu" />
-                <span className="min-w-0">{components[type].label}</span>
-              </button>
-            ))}
+            {parts.map((type) =>
+              typesOf[type] ? (
+                <Kinds key={type} type={type} onAdd={onAdd} />
+              ) : (
+                <Box key={type} type={type} onAdd={onAdd} />
+              ),
+            )}
           </div>
         </details>
       ))}
     </nav>
+  )
+}
+
+/** A box with several types: it opens into one line for each. */
+function Kinds({ type, onAdd }: { type: ComponentType; onAdd: Add }) {
+  // Unlike the menus, these start folded away.
+  const open = useNavStore((state) => state.closed[type] === false)
+  const { setting, types } = typesOf[type]!
+
+  return (
+    <details
+      open={open}
+      onToggle={(event) => useNavStore.getState().setClosed(type, !event.currentTarget.open)}
+    >
+      <summary className={`${line} cursor-pointer`}>
+        <ComponentIcon type={type} size="menu" />
+        <span className="min-w-0 flex-1">{components[type].label}</span>
+        <span aria-hidden="true" className="text-xs text-muted">
+          {open ? '▾' : '▸'}
+        </span>
+      </summary>
+      <div className="ml-4 flex flex-col border-l border-line pl-2">
+        {types.map(({ value, label, help }) => (
+          <Box
+            key={value}
+            type={type}
+            kind={{ value, label, help, params: { [setting]: value } }}
+            onAdd={onAdd}
+          />
+        ))}
+      </div>
+    </details>
+  )
+}
+
+function Box({
+  type,
+  kind,
+  onAdd,
+}: {
+  type: ComponentType
+  /** One of a box's types, where it has several. */
+  kind?: { value: string; label: string; help: string; params: Record<string, unknown> }
+  onAdd: Add
+}) {
+  const provider = useDesignStore((state) => state.project.provider)
+  const { label, name } = components[type]
+
+  return (
+    <button
+      type="button"
+      draggable
+      aria-label={kind ? `Add ${label}: ${kind.label}` : `Add ${label}`}
+      // The cloud's own name for it, which the box on the canvas shows too.
+      title={kind ? kind.help : name[provider]}
+      onClick={() => onAdd(type, kind?.params)}
+      onDragStart={(event) => {
+        event.dataTransfer.setData(DRAG_TYPE, dragData(type, kind?.value))
+        event.dataTransfer.effectAllowed = 'copy'
+      }}
+      className={`${line} cursor-grab`}
+    >
+      {!kind && <ComponentIcon type={type} size="menu" />}
+      <span className="min-w-0">{kind ? kind.label : label}</span>
+    </button>
   )
 }

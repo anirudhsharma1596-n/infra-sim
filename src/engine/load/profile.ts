@@ -21,7 +21,7 @@ const MAX_CHOICES = 16
 
 /** One choice made during a run. `flipped` means a hit, or a call turned away. */
 type Choice = { flipped: boolean } & (
-  | { kind: 'call'; component: string; side: Side; key?: string }
+  | { kind: 'call'; component: string; side: Side; key?: string; once?: boolean }
   | { kind: 'lookup'; store: string; holder: string; inMemory: boolean; key: string }
 )
 
@@ -41,12 +41,25 @@ async function explore(
   const own = new Map<string, unknown>()
   const decide = () => choices.length < MAX_CHOICES && (script[choices.length] ?? false)
 
+  /** Answers that serve every call of their kind. */
+  const settled = new Map<string, boolean>()
+
   const control: Control = {
-    rejects(component, side, key) {
+    rejects(component, side, key, once) {
+      const before = once ? settled.get(component) : undefined
+      if (before !== undefined) return before
       const flipped = decide()
       if (choices.length < MAX_CHOICES) {
-        choices.push({ kind: 'call', component, side, flipped, ...(key !== undefined && { key }) })
+        choices.push({
+          kind: 'call',
+          component,
+          side,
+          flipped,
+          ...(key !== undefined && { key }),
+          ...(once && { once }),
+        })
       }
+      if (once) settled.set(component, flipped)
       return flipped
     },
     lookup(holder, key, inMemory) {
@@ -67,7 +80,9 @@ async function explore(
   }
 
   const item = { request: request.samples[sample]!, entry: request.entry, to: request.to }
-  const run = await runOne(job, host, item, index, control, request.turns)
+  // A stream's events are numbered apart, so keys made from them differ too.
+  const first = request.before?.[sample]
+  const run = await runOne(job, host, item, index, control, request.turns, sample * 1000, first)
   return { run, choices }
 }
 
@@ -89,12 +104,14 @@ function stages(calls: Call[], twins: Call[] = []): Visit[][] {
 
 const consumerFailed = (call: Call) => call.status < 200 || call.status >= 300
 
+/** Messages wait on these until a server takes them. */
+const holds = (type: Call['type']) => type === 'queue' || type === 'stream'
+
 const toVisit = (call: Call, twin?: Call): Visit => ({
   component: call.component,
   side: sideOf(call.type, call.op),
   rejected: call.rejected ?? false,
-  stages:
-    call.type === 'queue'
+  stages: holds(call.type)
       ? // Each consumer says whether it managed, as what it didn't stays queued.
         call.calls.map((child, i) => [
           {
@@ -103,13 +120,14 @@ const toVisit = (call: Call, twin?: Call): Visit => ({
           },
         ])
       : stages(call.calls, twin?.calls),
-  ...(isDatabase(call.type) &&
+  ...((isDatabase(call.type) || call.type === 'stream') &&
     call.key !== undefined &&
     twin?.component === call.component &&
     twin.key === call.key && { key: call.key }),
   ...(call.via && { via: call.via }),
   ...(call.blocked && { blocked: true }),
-  ...(call.type === 'queue' && { later: true }),
+  ...(holds(call.type) && { later: true }),
+  ...(call.type === 'notifications' && { push: true }),
   ...(call.tokens !== undefined && { tokens: call.tokens }),
 })
 
@@ -158,7 +176,10 @@ async function profileRequest(
       }
       return { kind: 'lookup', group: id, hit: choice.flipped }
     })
-    variants.push({ decisions, root: toVisit(run.trace, second.run.trace), ok: succeeded(run) })
+    // A message that couldn't be sent is a failure, whatever the code answers.
+    const unsent = choices.some((item) => item.kind === 'call' && item.once && item.flipped)
+    const ok = succeeded(run) && !unsent
+    variants.push({ decisions, root: toVisit(run.trace, second.run.trace), ok })
 
     // Mistakes met only because a call was turned away are just failures.
     if (!choices.some((choice) => choice.kind === 'call' && choice.flipped)) error ??= run.error

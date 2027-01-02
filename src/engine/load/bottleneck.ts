@@ -22,9 +22,11 @@ export interface Refusal {
   allowed: number
 }
 
-/** A queue that couldn't keep up. */
+/** A queue, or a reader of a stream, that couldn't keep up. */
 export interface Backlog {
   component: string
+  /** For a stream: the box reading it, and whether every event has the same key. */
+  stream?: { reader: string; sameKey: boolean }
   /** The most messages a second put on it. */
   arrivals: number
   /** The most a second its consumer could handle, at the worst moment. */
@@ -60,14 +62,55 @@ export function findBottleneck(
   refusal?: Refusal,
   backlog?: Backlog,
 ): { component: string | null; text: string } {
-  const found = findOverload(peaks, slow, models, name, refusal)
+  const found = findLimit(peaks, slow, models, name, refusal)
   if (!backlog) return found
 
-  const queue = `Messages pile up in ${name(backlog.component)}: up to ${count(backlog.arrivals)} arrive a second and at worst ${count(backlog.capacity)} can be handled, so one waited ${count(backlog.oldestS)} s. Let it handle more at once, or make each message quicker.`
+  const { stream } = backlog
+  const rates = `up to ${count(backlog.arrivals)} arrive a second and at worst ${count(backlog.capacity)} can be handled`
+  const waited = `so one waited ${count(backlog.oldestS)} s`
+  const more = !stream
+    ? 'Let it handle more at once, or make each message quicker.'
+    : stream.sameKey
+      ? 'Events with the same key share a partition, so more partitions won’t help: choose a key that differs, or make each event quicker.'
+      : 'Add partitions, or make each event quicker.'
+  const what = stream
+    ? `${name(stream.reader)} falls behind on ${name(backlog.component)}`
+    : `Messages pile up in ${name(backlog.component)}`
+  const queue = `${what}: ${rates}, ${waited}. ${more}`
   // Something users wait for matters more than work done afterwards.
   return found.component === null
     ? { component: backlog.component, text: queue }
     : { component: found.component, text: `${found.text} ${queue}` }
+}
+
+/** A limiter is full on purpose, so it is told apart from what is overloaded. */
+function findLimit(
+  peaks: Peak[],
+  slow: Slow[],
+  models: Record<string, NodeModel>,
+  name: (id: string) => string,
+  refusal?: Refusal,
+): { component: string | null; text: string } {
+  const limiting = (peak: Peak) => models[peak.component]?.kind === 'limiter'
+  const rest = peaks.filter((peak) => !limiting(peak))
+  const over = peaks
+    .filter((peak) => limiting(peak) && peak.arrivals > peak.capacity)
+    .sort((a, b) => b.arrivals / b.capacity - a.arrivals / a.capacity)[0]
+  if (!over) return findOverload(rest, slow, models, name, refusal)
+
+  const found = findOverload(rest, slow, models, name, refusal, 'Nothing else is overloaded: the')
+  const model = models[over.component]
+  const waits = model?.kind === 'limiter' && model.algorithm === 'leaky-bucket'
+  const what = !waits
+    ? 'The rest were turned away.'
+    : over.rejected
+      ? 'The rest waited in line, and what didn’t fit was turned away.'
+      : 'The rest waited in line.'
+  const text = `${name(over.component)} held requests back: ${count(over.arrivals)} a second asked at the busiest second, and its limit is ${count(over.capacity)} a second. ${what}`
+  // Something behind it that can't cope matters more.
+  return found.component === null
+    ? { component: over.component, text: `${text} ${found.text}` }
+    : { component: found.component, text: `${found.text} ${text}` }
 }
 
 function findOverload(
@@ -76,6 +119,7 @@ function findOverload(
   models: Record<string, NodeModel>,
   name: (id: string) => string,
   refusal?: Refusal,
+  calm = 'No bottleneck. The',
 ): { component: string | null; text: string } {
   const load = (peak: Peak) => peak.arrivals / peak.capacity
   const busiest = peaks.filter((peak) => peak.arrivals > 0).sort((a, b) => load(b) - load(a))[0]
@@ -115,7 +159,7 @@ function findOverload(
   } else if (used >= CLOSE) {
     text = `${name(component)} is close to its limit: ${percent(used)} busy at the busiest second.`
   } else {
-    text = `No bottleneck. The busiest component is ${name(component)}, at ${percent(used)}.`
+    text = `${calm} busiest component is ${name(component)}, at ${percent(used)}.`
   }
 
   // Slow without being overloaded: say where the time goes.

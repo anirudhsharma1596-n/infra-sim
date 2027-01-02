@@ -1,0 +1,99 @@
+{
+  "version": 1,
+  "scenarioId": "livechat",
+  "provider": "aws",
+  "seed": 1,
+  "nodes": [
+    {
+      "id": "users",
+      "type": "users",
+      "x": 0,
+      "y": 0,
+      "params": {
+        "aws": {},
+        "azure": {}
+      }
+    },
+    {
+      "id": "socket",
+      "type": "websocket",
+      "x": 240,
+      "y": 0,
+      "params": {
+        "aws": {},
+        "azure": {}
+      }
+    },
+    {
+      "id": "lb",
+      "type": "load-balancer",
+      "x": 480,
+      "y": 0,
+      "params": {
+        "aws": {},
+        "azure": {}
+      }
+    },
+    {
+      "id": "app",
+      "type": "app-server",
+      "x": 720,
+      "y": 0,
+      "params": {
+        "aws": {
+          "instances": 2,
+          "zones": "2"
+        },
+        "azure": {}
+      },
+      "code": "// Nothing about who is connected is kept here: the next event may reach\n// another server.\nasync function handle(req, send, memory) {\n  const online = 'online:' + req.room\n  const history = 'history:' + req.room\n\n  if (req.path === '/connect' || req.path === '/disconnect') {\n    const op = req.path === '/connect' ? 'addItem' : 'removeItem'\n    const saved = await send('db', { op, key: online, item: req.connection })\n    return { status: saved.status, body: null }\n  }\n  if (req.path === '/history') {\n    const found = await send('db', { op: 'get', key: history })\n    if (found.status !== 200 && found.status !== 404) return found\n    return { status: 200, body: { messages: found.body ?? [] } }\n  }\n\n  // Kept first, so that whoever is away can still read it.\n  const message = { from: req.token, text: req.text }\n  const kept = await send('db', { op: 'addItem', key: history, item: message })\n  if (kept.status !== 200) return { status: kept.status, body: null }\n  const found = await send('db', { op: 'get', key: online })\n  if (found.status !== 200 && found.status !== 404) return found\n\n  // All at once: one after another, twenty people take twenty times as long.\n  await Promise.all(\n    (found.body ?? []).map(async (to) => {\n      const sent = await send('socket', { to, data: message })\n      // Gone without a goodbye: forget it.\n      if (sent.status === 410) await send('db', { op: 'removeItem', key: online, item: to })\n    }),\n  )\n  return { status: 200, body: null }\n}\n",
+      "python": "import asyncio\n\n# Nothing about who is connected is kept here: the next event may reach\n# another server.\nasync def handle(req, send, memory):\n    online = 'online:' + req['room']\n    history = 'history:' + req['room']\n\n    if req['path'] == '/connect' or req['path'] == '/disconnect':\n        op = 'addItem' if req['path'] == '/connect' else 'removeItem'\n        saved = await send('db', {'op': op, 'key': online, 'item': req['connection']})\n        return {'status': saved['status'], 'body': None}\n    if req['path'] == '/history':\n        found = await send('db', {'op': 'get', 'key': history})\n        if found['status'] != 200 and found['status'] != 404:\n            return found\n        return {'status': 200, 'body': {'messages': found['body'] or []}}\n\n    # Kept first, so that whoever is away can still read it.\n    message = {'from': req['token'], 'text': req['text']}\n    kept = await send('db', {'op': 'addItem', 'key': history, 'item': message})\n    if kept['status'] != 200:\n        return {'status': kept['status'], 'body': None}\n    found = await send('db', {'op': 'get', 'key': online})\n    if found['status'] != 200 and found['status'] != 404:\n        return found\n\n    async def deliver(to):\n        sent = await send('socket', {'to': to, 'data': message})\n        # Gone without a goodbye: forget it.\n        if sent['status'] == 410:\n            await send('db', {'op': 'removeItem', 'key': online, 'item': to})\n\n    # All at once: one after another, twenty people take twenty times as long.\n    await asyncio.gather(*[deliver(to) for to in found['body'] or []])\n    return {'status': 200, 'body': None}\n"
+    },
+    {
+      "id": "db",
+      "type": "database",
+      "x": 960,
+      "y": 0,
+      "params": {
+        "aws": {},
+        "azure": {}
+      }
+    }
+  ],
+  "edges": [
+    {
+      "from": "users",
+      "to": "socket"
+    },
+    {
+      "from": "socket",
+      "to": "lb"
+    },
+    {
+      "from": "lb",
+      "to": "app"
+    },
+    {
+      "from": "app",
+      "to": "socket"
+    },
+    {
+      "from": "app",
+      "to": "db"
+    }
+  ],
+  "traffic": {
+    "rps": 200,
+    "mix": {
+      "send": 0.9,
+      "join": 0.05,
+      "history": 0.05
+    },
+    "durationS": 60,
+    "pattern": "steady",
+    "averageRps": 20
+  },
+  "failures": [],
+  "requests": [],
+  "records": ""
+}

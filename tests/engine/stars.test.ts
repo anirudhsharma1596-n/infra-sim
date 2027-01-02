@@ -17,9 +17,17 @@ import {
   type Runners,
 } from '../../src/engine/stars.ts'
 import { lineOf, loadHandler } from '../../src/sandbox/compile.ts'
+import { clicks } from '../../src/scenarios/clicks/index.ts'
+import { referenceProject as clicksAnswer } from '../../src/scenarios/clicks/solution.ts'
+import { livechat } from '../../src/scenarios/livechat/index.ts'
+import { referenceProject as livechatAnswer } from '../../src/scenarios/livechat/solution.ts'
+import { tickets } from '../../src/scenarios/tickets/index.ts'
+import { referenceProject as ticketsAnswer } from '../../src/scenarios/tickets/solution.ts'
 import { chatbot } from '../../src/scenarios/chatbot/index.ts'
 import { referenceProject as chatbotAnswer } from '../../src/scenarios/chatbot/solution.ts'
 import { shop } from '../../src/scenarios/ecommerce/index.ts'
+import { orders } from '../../src/scenarios/orders/index.ts'
+import { referenceProject as ordersAnswer } from '../../src/scenarios/orders/solution.ts'
 import { referenceProject as shopAnswer } from '../../src/scenarios/ecommerce/solution.ts'
 import { shortener } from '../../src/scenarios/shortener/index.ts'
 import { solutions } from '../../src/scenarios/solutions.ts'
@@ -45,6 +53,10 @@ const challenges: [string, Scenario, () => Project][] = [
   ['shortener', shortener, shortenerAnswer],
   ['shop', shop, shopAnswer],
   ['chatbot', chatbot, chatbotAnswer],
+  ['orders', orders, ordersAnswer],
+  ['tickets', tickets, ticketsAnswer],
+  ['clicks', clicks, clicksAnswer],
+  ['livechat', livechat, livechatAnswer],
 ]
 
 /** A design with other settings on one component. */
@@ -151,6 +163,29 @@ describe('missing a star', () => {
 
     expect(result.stars).toBe(2)
     expect(reasons(result, 3)).toMatch(/costs \$[\d,]+ a month, and the budget is \$2,300/)
+  }, LONG)
+})
+
+describe('work done after the answer', () => {
+  it('misses the second star when messages wait too long', async () => {
+    const few = withSettings(ordersAnswer(), 'queue', { concurrency: 10 })
+
+    const result = await judgeStars(few, orders, runners)
+
+    expect(result.stars).toBe(1)
+    expect(reasons(result, 2)).toMatch(
+      /^Messages in queue wait up to \d+ s, and should be handled within 5 s\.$/,
+    )
+  }, LONG)
+
+  it('misses the third when the lost zone held the only server for a queue', async () => {
+    const oneZone = withSettings(ordersAnswer(), 'app3', { zones: '1' })
+
+    const result = await judgeStars(oneZone, orders, runners)
+
+    expect(result.stars).toBe(2)
+    expect(reasons(result, 3)).toContain('Messages in queue2 wait up to')
+    expect(reasons(result, 3)).toContain('app3 has nothing left running.')
   }, LONG)
 })
 

@@ -12,10 +12,11 @@ import {
 } from '@xyflow/react'
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from 'react'
 import { components } from '../../catalog/index.ts'
+import { limiterTypes } from '../../catalog/rateLimiter.ts'
 import { hasOwnPolicy, valuesOf } from '../../catalog/settings.ts'
 import { networkOf } from '../../catalog/setup.ts'
 import { componentTypes, type ComponentType } from '../../catalog/types.ts'
-import { displayName, NODE_HEIGHT, NODE_WIDTH } from '../../engine/design.ts'
+import { displayName, isPush, NODE_HEIGHT, NODE_WIDTH } from '../../engine/design.ts'
 import type { ProjectNode } from '../../engine/project.ts'
 import { edgeId, useDesignStore } from '../../store/designStore.ts'
 import { useDockStore } from '../../store/dockStore.ts'
@@ -24,7 +25,9 @@ import { usePanelStore } from '../../store/panelStore.ts'
 import { useLoadTick } from '../useLoadTick.ts'
 import { ComponentNode, type CanvasNode } from './ComponentNode.tsx'
 import { FIT } from './fit.ts'
+import { PushEdge } from './PushEdge.tsx'
 import { DRAG_TYPE } from './dragType.ts'
+import { typesOf } from '../nav/sections.ts'
 
 interface Size {
   width: number
@@ -32,6 +35,7 @@ interface Size {
 }
 
 const nodeTypes = { component: ComponentNode }
+const edgeTypes = { push: PushEdge }
 
 const isComponentType = (value: string): value is ComponentType =>
   (componentTypes as readonly string[]).includes(value)
@@ -50,6 +54,9 @@ function tagFor(node: ProjectNode, network: ReturnType<typeof networkOf>): strin
     parts = [replicaTag(values.replicas), vpc]
   } else if (node.type === 'load-balancer') {
     parts = [vpc]
+  } else if (node.type === 'rate-limiter') {
+    const type = limiterTypes.find((item) => item.value === values.algorithm)!
+    parts = [type.label, `${Number(values.limitRps).toLocaleString('en-US')}/s`, vpc]
   } else if (node.type === 'postgres') {
     parts = [replicaTag(values.replicas), values.standby ? 'standby' : null, vpc]
   } else if (node.type === 'mongodb') {
@@ -63,6 +70,10 @@ function tagFor(node: ProjectNode, network: ReturnType<typeof networkOf>): strin
     parts = [`${values.memoryMb} MB`]
   } else if (node.type === 'queue') {
     parts = [`${values.concurrency} at once`]
+  } else if (node.type === 'stream') {
+    parts = [values.partitions === 1 ? '1 partition' : `${values.partitions} partitions`]
+  } else if (node.type === 'websocket') {
+    parts = [`${Number(values.connections).toLocaleString('en-US')} connected`]
   }
   return parts.filter(Boolean).join(' · ') || undefined
 }
@@ -149,12 +160,14 @@ export function Canvas() {
         source: edge.from,
         target: edge.to,
         selected: selectedEdges.includes(edgeId(edge)),
+        // A server sending to users goes round underneath, dashed.
+        ...(isPush(project, edge) && { type: 'push', style: { strokeDasharray: '6 4' } }),
         // Moving dashes where traffic is flowing.
         animated: (tick?.nodes[edge.to]?.arrivals ?? 0) > 0,
         markerEnd: { type: MarkerType.ArrowClosed, width: 20, height: 20, color: 'var(--muted)' },
         ariaLabel: `${edge.from} calls ${edge.to}`,
       })),
-    [project.edges, selectedEdges, tick],
+    [project, selectedEdges, tick],
   )
 
   // Removals are ignored here: onDelete reports them all at once, as one undo step.
@@ -212,11 +225,18 @@ export function Canvas() {
   }
 
   const onDrop = (event: DragEvent) => {
-    const type = event.dataTransfer.getData(DRAG_TYPE)
+    const [type = '', kind] = event.dataTransfer.getData(DRAG_TYPE).split(':')
     if (!isComponentType(type)) return
     event.preventDefault()
     const at = screenToFlowPosition({ x: event.clientX, y: event.clientY })
-    useDesignStore.getState().add(type, { x: at.x - NODE_WIDTH / 2, y: at.y - NODE_HEIGHT / 2 })
+    const setting = typesOf[type]?.setting
+    useDesignStore
+      .getState()
+      .add(
+        type,
+        { x: at.x - NODE_WIDTH / 2, y: at.y - NODE_HEIGHT / 2 },
+        setting && kind ? { [setting]: kind } : undefined,
+      )
   }
 
   return (
@@ -225,6 +245,7 @@ export function Canvas() {
         nodes={nodes}
         edges={edges}
         nodeTypes={nodeTypes}
+        edgeTypes={edgeTypes}
         onNodesChange={onNodesChange}
         // Also for the box that is already selected, whose tab may not be showing.
         onNodeClick={() => usePanelStore.getState().show('box')}

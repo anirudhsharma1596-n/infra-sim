@@ -1,0 +1,154 @@
+{
+  "version": 1,
+  "scenarioId": "clicks",
+  "provider": "aws",
+  "seed": 1,
+  "nodes": [
+    {
+      "id": "users",
+      "type": "users",
+      "x": 0,
+      "y": 0,
+      "params": {
+        "aws": {},
+        "azure": {}
+      }
+    },
+    {
+      "id": "lb",
+      "type": "load-balancer",
+      "x": 220,
+      "y": 0,
+      "params": {
+        "aws": {},
+        "azure": {}
+      }
+    },
+    {
+      "id": "app",
+      "type": "app-server",
+      "x": 440,
+      "y": 0,
+      "params": {
+        "aws": {
+          "instances": 2,
+          "zones": "2"
+        },
+        "azure": {}
+      },
+      "code": "// The click is only put on the stream, so the user never waits for the counting.\n// The user's name is the key: their clicks share a partition, and stay in order.\nasync function handle(req, send, memory) {\n  if (req.path === '/click') {\n    const sent = await send('stream', { key: req.token, value: { user: req.token, page: req.page } })\n    return { status: sent.status, body: null }\n  }\n  if (req.path === '/count') return await send('db', { op: 'get', key: 'page:' + req.page })\n  if (req.path === '/last') return await send('db', { op: 'get', key: 'last:' + req.token })\n  return { status: 404, body: null }\n}\n",
+      "python": "# The click is only put on the stream, so the user never waits for the counting.\n# The user's name is the key: their clicks share a partition, and stay in order.\nasync def handle(req, send, memory):\n    if req['path'] == '/click':\n        sent = await send('stream', {'key': req['token'], 'value': {'user': req['token'], 'page': req['page']}})\n        return {'status': sent['status'], 'body': None}\n    if req['path'] == '/count':\n        return await send('db', {'op': 'get', 'key': 'page:' + req['page']})\n    if req['path'] == '/last':\n        return await send('db', {'op': 'get', 'key': 'last:' + req['token']})\n    return {'status': 404, 'body': None}\n"
+    },
+    {
+      "id": "stream",
+      "type": "stream",
+      "x": 660,
+      "y": 0,
+      "params": {
+        "aws": {
+          "partitions": 60
+        },
+        "azure": {}
+      }
+    },
+    {
+      "id": "app2",
+      "type": "app-server",
+      "x": 880,
+      "y": -90,
+      "params": {
+        "aws": {
+          "instances": 2,
+          "zones": "2"
+        },
+        "azure": {}
+      },
+      "code": "// Counts the clicks. An event can be read twice, so each one is noted once it\n// has been counted. Any failure is answered, and the event comes again.\nasync function handle(event, send, memory) {\n  const note = 'seen:' + event.partition + ':' + event.offset\n  const seen = await send('db', { op: 'get', key: note })\n  if (seen.status === 200) return { status: 200, body: null }\n  if (seen.status !== 404) return seen\n\n  const { user, page } = event.value\n  const last = await send('db', { op: 'put', key: 'last:' + user, value: { page } })\n  if (last.status !== 200) return last\n  const counted = await send('db', { op: 'add', key: 'page:' + page, field: 'clicks', amount: 1 })\n  if (counted.status !== 200) return counted\n  return await send('db', { op: 'put', key: note, value: true })\n}\n",
+      "python": "# Counts the clicks. An event can be read twice, so each one is noted once it\n# has been counted. Any failure is answered, and the event comes again.\nasync def handle(event, send, memory):\n    note = 'seen:' + str(event['partition']) + ':' + str(event['offset'])\n    seen = await send('db', {'op': 'get', 'key': note})\n    if seen['status'] == 200:\n        return {'status': 200, 'body': None}\n    if seen['status'] != 404:\n        return seen\n\n    user = event['value']['user']\n    page = event['value']['page']\n    last = await send('db', {'op': 'put', 'key': 'last:' + user, 'value': {'page': page}})\n    if last['status'] != 200:\n        return last\n    counted = await send('db', {'op': 'add', 'key': 'page:' + page, 'field': 'clicks', 'amount': 1})\n    if counted['status'] != 200:\n        return counted\n    return await send('db', {'op': 'put', 'key': note, 'value': True})\n"
+    },
+    {
+      "id": "app3",
+      "type": "app-server",
+      "x": 880,
+      "y": 90,
+      "params": {
+        "aws": {
+          "instances": 2,
+          "zones": "2"
+        },
+        "azure": {}
+      },
+      "code": "// Tells sales. It keeps its own place in the stream, so while email is down it\n// waits here, and the counting goes on.\nasync function handle(event, send, memory) {\n  const { user, page } = event.value\n  if (page !== 'pricing') return { status: 200, body: null }\n  const sent = await send('mail', { op: 'email', to: 'sales', text: user + ' opened pricing' })\n  return { status: sent.status, body: null }\n}\n",
+      "python": "# Tells sales. It keeps its own place in the stream, so while email is down it\n# waits here, and the counting goes on.\nasync def handle(event, send, memory):\n    if event['value']['page'] != 'pricing':\n        return {'status': 200, 'body': None}\n    text = event['value']['user'] + ' opened pricing'\n    sent = await send('mail', {'op': 'email', 'to': 'sales', 'text': text})\n    return {'status': sent['status'], 'body': None}\n"
+    },
+    {
+      "id": "db",
+      "type": "database",
+      "x": 1100,
+      "y": -90,
+      "params": {
+        "aws": {
+          "capacityMode": "on-demand"
+        },
+        "azure": {}
+      }
+    },
+    {
+      "id": "mail",
+      "type": "email-sms",
+      "x": 1100,
+      "y": 90,
+      "params": {
+        "aws": {},
+        "azure": {}
+      }
+    }
+  ],
+  "edges": [
+    {
+      "from": "users",
+      "to": "lb"
+    },
+    {
+      "from": "lb",
+      "to": "app"
+    },
+    {
+      "from": "app",
+      "to": "stream"
+    },
+    {
+      "from": "app",
+      "to": "db"
+    },
+    {
+      "from": "stream",
+      "to": "app2"
+    },
+    {
+      "from": "stream",
+      "to": "app3"
+    },
+    {
+      "from": "app2",
+      "to": "db"
+    },
+    {
+      "from": "app3",
+      "to": "mail"
+    }
+  ],
+  "traffic": {
+    "rps": 1000,
+    "mix": {
+      "click": 0.8,
+      "count": 0.2
+    },
+    "durationS": 60,
+    "pattern": "steady",
+    "averageRps": 100
+  },
+  "failures": [],
+  "requests": [],
+  "records": ""
+}

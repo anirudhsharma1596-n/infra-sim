@@ -4,7 +4,7 @@ import type { LogicRequest, RequestRun, Scenario, ScenarioTest } from '../../eng
 import type { Project, ProjectRequest } from '../../engine/project.ts'
 
 /** The components that can receive a request from Users, best first. */
-const ENTRY: LogicRequest['entry'] = ['api-gateway', 'cdn', 'load-balancer']
+const ENTRY: LogicRequest['entry'] = ['api-gateway', 'cdn', 'load-balancer', 'websocket']
 /** Made up, and shown with the other assumptions. */
 const RESPONSE_KB = 5
 

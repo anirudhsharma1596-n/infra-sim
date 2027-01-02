@@ -5,6 +5,7 @@ import type { ComponentType } from '../../catalog/types.ts'
 import type { CodeError, LogicRequest, ScenarioData } from '../logic/types.ts'
 import type { Charge, CostReport } from '../cost/cost.ts'
 import type { NetworkRules } from '../network.ts'
+import type { LimiterRule } from './limiter.ts'
 import type { Failure, Project, ProjectEdge } from '../project.ts'
 
 /** Databases count reads and writes apart. Everything else only uses 'read'. */
@@ -20,14 +21,16 @@ export interface Visit {
   /** Turned away, so it does no work and calls nothing. */
   rejected: boolean
   stages: Visit[][]
-  /** On a database call, the key, when every request asks for the same one. */
+  /** On a database or stream call, the key, when every request uses the same one. */
   key?: string
   /** The virtual network, when the call goes out through its NAT gateway. */
   via?: string
   /** The NAT gateway was down, so the call never got there. */
   blocked?: boolean
-  /** A queue: what is below it happens after the user has their answer. */
+  /** A queue or a stream: what is below it happens after the user has their answer. */
   later?: boolean
+  /** Handed on by a notification: done at once, but nobody waits for it. */
+  push?: boolean
   /** About how many tokens a chat sent to a model. */
   tokens?: number
   /** A consumer that didn't manage a message, which therefore stays queued. */
@@ -78,6 +81,8 @@ export interface LoadRequest {
   varies: Items
   /** Which turn of a conversation is measured. The first when left out. */
   turns?: number
+  /** What is sent before each sample, such as the connects it needs. */
+  before?: [LogicRequest['request'][], LogicRequest['request'][]]
 }
 
 /** What the scenario says about its traffic. */
@@ -86,6 +91,8 @@ export interface ScenarioLoad {
   /** How many videos and users there are. Made up, so shown to the learner. */
   audience: Record<Exclude<Items, 'items'>, number> & { items?: number; skew: number }
   maxErrorRate: number
+  /** Where work done after the answer is a target too: how long a message may wait. */
+  maxQueueWaitS?: number
   /** Cost tokens by what the code sends a model, not by the model's setting. */
   countsTokens?: boolean
   /** How long a user waits before giving up, if not the usual time. */
@@ -177,6 +184,21 @@ export type NodeModel =
       serviceMs: number
       spread: number
     }
+  /**
+   * A log split into partitions. Each box it points to reads all of it, one
+   * event at a time in each partition.
+   */
+  | {
+      kind: 'stream'
+      partitions: number
+      /** Events its brokers take in a second. The rest are turned away. */
+      rps: number
+      /** Time to add an event. */
+      serviceMs: number
+      spread: number
+    }
+  /** A rate limiter of your own, deciding what reaches what is behind it. */
+  | ({ kind: 'limiter'; serviceMs: number; spread: number } & LimiterRule)
   | {
       /** A managed rate limit: the excess is turned away at once. */
       kind: 'limit'
@@ -230,8 +252,10 @@ export interface Fleet {
   startS: number
   /** Share of capacity in use above which servers are added. */
   scaleAt: number
-  /** Set when every caller goes through a load balancer. */
+  /** Set when every caller goes through a load balancer, or is a queue. */
   balancer: {
+    /** Behind a queue: the servers ask for work, so a stopped one gets none. */
+    pull?: boolean
     /** Sends each request to the server with the fewest in progress. */
     leastOutstanding: boolean
     /** Seconds of failed health checks before a server is left out. */
@@ -324,6 +348,8 @@ export interface NodeTick {
   down?: boolean
   /** For a queue: how long the oldest message has waited, in seconds. */
   oldestS?: number
+  /** A rate limiter: being over 100% means it is holding requests back. */
+  limit?: boolean
 }
 
 export interface Tick extends Latency {
@@ -361,6 +387,8 @@ export interface NodeSummary {
 
 export interface QueueSummary {
   component: string
+  /** For a stream, the box reading it: each has a backlog of its own. */
+  reader?: string
   /** The most messages waiting at once. */
   peakBacklog: number
   /** Still waiting when the run ended. */

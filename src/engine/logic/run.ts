@@ -7,7 +7,9 @@ import { isDatabase, sideOf, type ComponentType } from '../../catalog/types.ts'
 import { route } from '../network.ts'
 import { createBuiltIn, tokensOf, type BuiltIn } from './builtins.ts'
 import { describeError, plain, SimError } from './errors.ts'
+import { createStream, type StreamEvent } from './stream.ts'
 import type {
+  Before,
   Call,
   CodeError,
   Control,
@@ -16,6 +18,7 @@ import type {
   LogicJob,
   LogicRequest,
   Memory,
+  Push,
   RequestRun,
   SimResponse,
 } from './types.ts'
@@ -32,20 +35,72 @@ const entryNames: Partial<Record<ComponentType, string>> = {
   'api-gateway': 'an API gateway',
   cdn: 'a CDN',
   'load-balancer': 'a load balancer',
+  websocket: 'a WebSocket',
 }
 
 /** "a, b or c" */
 const oneOf = (items: string[]) =>
   items.length > 1 ? `${items.slice(0, -1).join(', ')} or ${items.at(-1)}` : items.join()
 
+/** The call that added an event, and which request it was part of. */
+interface Sent {
+  record: Call
+  index: number
+}
+
+type Stream = ReturnType<typeof createStream<Sent>>
+
+interface Held {
+  stores: Map<string, BuiltIn>
+  streams: Map<string, Stream>
+  /** The connections each WebSocket has open. */
+  open: Map<string, Set<string>>
+  /** Where a stream starts counting, so that two profile runs can be told apart. */
+  firstOffset: number
+}
+
+const held = (firstOffset = 0): Held => ({
+  stores: new Map(),
+  streams: new Map(),
+  open: new Map(),
+  firstOffset,
+})
+
 /** What lasts from one request to the next. */
-function createWorld(job: World, lens: { control?: Control } = {}) {
+function createWorld(job: World, lens: { control?: Control } = {}, kept = held()) {
   const handles = new Map<string, Handle>()
-  const stores = new Map<string, BuiltIn>()
   const memories = new Map<string, Map<string, unknown>>()
+  const { stores, streams, open } = kept
+
+  const streamFor = (node: Node) => {
+    let stream = streams.get(node.id)
+    if (!stream) {
+      stream = createStream<Sent>(node.options?.partitions ?? 1, kept.firstOffset)
+      streams.set(node.id, stream)
+    }
+    return stream
+  }
+
+  const connectionsOf = (id: string) => {
+    let connections = open.get(id)
+    if (!connections) open.set(id, (connections = new Set()))
+    return connections
+  }
 
   return {
     handles,
+    streamFor,
+    connectionsOf,
+    /** A connection is lost, and no server hears of it. */
+    drop: (connection: string) => open.forEach((connections) => connections.delete(connection)),
+    /** The same stores behind servers of their own: their code and memory start fresh. */
+    apart: () => createWorld(job, lens, kept),
+    /** Components of these types go back to what they held at the start. */
+    lose(types: ComponentType[]) {
+      for (const node of job.design.nodes) if (types.includes(node.type)) stores.delete(node.id)
+    },
+    /** Every reader of every stream starts again from the oldest event. */
+    rewind: () => streams.forEach((stream) => stream.rewind()),
     /** Starts a component afresh: its code is read again and its memory is empty. */
     forget(id: string) {
       handles.delete(id)
@@ -118,14 +173,57 @@ function asResponse(result: unknown): SimResponse {
   return { status, body: plain(body, 'The body') }
 }
 
-async function runRequest(
+type Sandbox = ReturnType<typeof createWorld>
+
+/** Moves the clock on until it is all answered, or nothing is left to wake. */
+async function wait(host: LogicHost, answered: () => boolean) {
+  let idle = 0
+  while (!answered() && idle < MAX_IDLE_TURNS) {
+    await host.nextTurn()
+    if (!answered()) idle = host.clock.advance() ? 0 : idle + 1
+  }
+}
+
+/** Lets calls that nobody waited for finish. */
+async function drain(host: LogicHost) {
+  do await host.nextTurn()
+  while (host.clock.advance())
+}
+
+/** Adds a message to a stream, which answers with where it went. */
+function write(stream: Stream, message: unknown, sent: Sent): SimResponse {
+  const { key, value } = (message ?? {}) as Record<string, unknown>
+  if (value === undefined || (key !== undefined && key !== null && typeof key !== 'string')) {
+    return { status: 400, body: 'Kafka understands { key, value }, and the key is text' }
+  }
+  const { partition, offset } = stream.write(key ?? null, value, sent)
+  return { status: 202, body: { partition, offset } }
+}
+
+/** Sends something down an open connection. */
+function push(connections: Set<string>, message: unknown, pushed: Push[]): SimResponse {
+  const { to, data } = (message ?? {}) as Record<string, unknown>
+  if (typeof to !== 'string' || data === undefined) {
+    return { status: 400, body: 'A WebSocket understands { to: connection, data }' }
+  }
+  const status = connections.has(to) ? 200 : 410
+  pushed.push({ to, data, status })
+  return { status, body: status === 200 ? null : `${to} isn't connected` }
+}
+
+/**
+ * Sends one request on its way. It gets nowhere until the clock is moved on.
+ * With `quiet`, nothing is sent: the readers of streams only catch up.
+ */
+function startRequest(
   job: World,
   host: LogicHost,
-  world: ReturnType<typeof createWorld>,
+  world: Sandbox,
   item: LogicRequest,
   index: number,
   control?: Control,
-): Promise<RequestRun> {
+  quiet = false,
+) {
   const { clock } = host
   const start = clock.now
   const users = job.design.nodes.find((node) => node.type === 'users')!
@@ -144,8 +242,9 @@ async function runRequest(
   for (const node of job.design.nodes) {
     if (item.restarted?.includes(node.type)) world.forget(node.id)
   }
-  /** Messages put on queues, handed over once Users has an answer. */
-  const messages: { queue: Node; message: unknown; record: Call }[] = []
+  /** Messages on queues and notifications, handed over once Users has an answer. */
+  const messages: { from: Node; message: unknown; record: Call }[] = []
+  const pushed: Push[] = []
 
   const calledBy = (from: Node, to: string) =>
     job.design.edges.some((edge) => edge.from === from.id && edge.to === to)
@@ -171,14 +270,17 @@ async function runRequest(
     }
   }
 
-  /** A load balancer passes the request on to its server, unchanged. */
+  /** A load balancer or a rate limiter passes the request on, unchanged. */
   async function forward(node: Node, request: unknown, record: Call): Promise<SimResponse> {
     const group = job.design.edges.find((edge) => edge.from === node.id)
     if (!group) {
       error ??= {
         component: node.id,
         line: null,
-        message: `${node.id} has no servers behind it. Draw an arrow from it to an app server.`,
+        message:
+          node.type === 'rate-limiter'
+            ? `${node.id} has nothing behind it. Draw an arrow from it to what it protects.`
+            : `${node.id} has no servers behind it. Draw an arrow from it to an app server.`,
       }
       return { status: 503, body: `${node.id} has nowhere to send the request` }
     }
@@ -188,6 +290,21 @@ async function runRequest(
       error ??= { component: node.id, line: null, message: describeError(thrown) }
       return { status: 500, body: `${node.id} failed` }
     }
+  }
+
+  /** A WebSocket passes on what a user sends, and keeps track of who is connected. */
+  async function receive(node: Node, request: unknown, record: Call): Promise<SimResponse> {
+    const { path, connection } = (request ?? {}) as Record<string, unknown>
+    const connections = world.connectionsOf(node.id)
+    // A closed connection is closed before anyone hears of it.
+    if (path === '/disconnect' && typeof connection === 'string') connections.delete(connection)
+    const response = await forward(node, request, record)
+    // A connection is only open once /connect has been accepted.
+    const accepted = response.status >= 200 && response.status < 300
+    if (path === '/connect' && typeof connection === 'string' && accepted) {
+      connections.add(connection)
+    }
+    return response
   }
 
   // Checks happen before the first await, so an error's stack shows the
@@ -204,10 +321,13 @@ async function runRequest(
     const copy = plain(message, 'A message')
     const { op, key, messages: said } = (copy ?? {}) as Record<string, unknown>
     const chat = target.type === 'ai-model' && op === 'chat' && Array.isArray(said)
+    // Code sending to a WebSocket is sending to a user. Anything else is passed on.
+    const out = target.type === 'websocket' && components[from.type].runtime === 'user-code'
     const record: Call = {
       component: target.id,
       type: target.type,
-      ...(typeof op === 'string' && { op }),
+      ...(out && { op: 'push' }),
+      ...(!out && typeof op === 'string' && { op }),
       ...(typeof key === 'string' && { key }),
       status: 0,
       startMs: clock.now - start,
@@ -224,23 +344,30 @@ async function runRequest(
       if (control?.rejects(path.via, 'read')) record.blocked = record.rejected = true
     }
     const asked = isDatabase(target.type) ? record.key : undefined
-    if (!record.blocked && control?.rejects(target.id, side, asked)) record.rejected = true
+    if (!record.blocked && control?.rejects(target.id, side, asked, out)) record.rejected = true
 
     await clock.sleep(hopMs.value)
     await clock.sleep(serviceMs[target.type].value)
     const { runtime } = components[target.type]
     let response: SimResponse
-    if (record.rejected || item.down?.includes(target.type)) {
+    if (record.rejected && (target.type === 'rate-limiter' || out)) {
+      response = { status: 429, body: 'Too many requests' }
+    } else if (record.rejected || item.down?.includes(target.type)) {
       response = { status: 503, body: `${components[target.type].label} is unavailable` }
     } else if (runtime === 'user-code') {
       response = await runCode(target, copy, record)
+    } else if (out) {
+      response = push(world.connectionsOf(target.id), copy, pushed)
+    } else if (target.type === 'websocket') {
+      response = await receive(target, copy, record)
     } else if (runtime === 'forward') {
       response = await forward(target, copy, record)
+    } else if (target.type === 'stream') {
+      response = write(world.streamFor(target), copy, { record, index })
     } else {
       response = world.answer(target, copy, clock.now)
-      if (target.type === 'queue' && response.status === 202) {
-        messages.push({ queue: target, message: copy, record })
-      }
+      const holds = target.type === 'queue' || target.type === 'notifications'
+      if (holds && response.status === 202) messages.push({ from: target, message: copy, record })
     }
     await clock.sleep(hopMs.value)
 
@@ -257,81 +384,218 @@ async function runRequest(
   const finish = (response: SimResponse | null, timeMs: number): RequestRun => {
     trace.status = response?.status ?? 0
     trace.endMs = timeMs
-    return { response, trace, timeMs, error }
+    return { response, trace, timeMs, error, ...(pushed.length > 0 && { pushed }) }
   }
 
   const chosen = item.to === undefined ? undefined : calledBy(users, item.to)
+  // A rate limiter only passes requests on, so it can stand in front of any of these.
   const entry =
     chosen ??
-    item.entry
+    [...item.entry, 'rate-limiter' as const]
       .flatMap((type) => job.design.nodes.filter((node) => node.type === type))
       .find((node) => calledBy(users, node.id))
-  if (!entry) {
+  if (!entry && !quiet) {
     const wanted = item.entry.map((type) => entryNames[type] ?? components[type].label)
     error = {
       component: users.id,
       line: null,
       message: `Users isn't connected to ${oneOf(wanted)}, so this request has nowhere to go.`,
     }
-    return finish(null, 0)
   }
 
-  /** Runs a call, moving the clock on until it is answered, if it ever is. */
-  async function settle(from: Node, to: string, message: unknown, record: Call) {
-    let answer: SimResponse | undefined
-    void call(from, to, message, record).then(
-      (response) => (answer = response),
-      (thrown) => {
-        error ??= { component: running, line: null, message: describeError(thrown) }
-        answer = { status: 500, body: null }
-      },
-    )
+  let response: SimResponse | undefined
+  let timeMs = 0
 
-    let idle = 0
-    while (!answer && idle < MAX_IDLE_TURNS) {
-      await host.nextTurn()
-      if (!answer) idle = clock.advance() ? 0 : idle + 1
+  /** Makes a call, and notes the answer and the moment it came. */
+  function begin(from: Node, to: string, message: unknown, record: Call) {
+    const made: { answer?: SimResponse; at: number } = { at: 0 }
+    const note = (answer: SimResponse) => {
+      made.answer = answer
+      made.at = clock.now - start
     }
-    if (!answer) {
-      error ??= {
-        component: running,
-        line: null,
-        message: `${running} never answered. Is it waiting for something that never happens?`,
+    void call(from, to, message, record).then(note, (thrown) => {
+      error ??= { component: running, line: null, message: describeError(thrown) }
+      note({ status: 500, body: null })
+    })
+    return made
+  }
+
+  const first = entry && !quiet ? begin(users, entry.id, item.request, trace) : undefined
+
+  const neverAnswered = () => {
+    error ??= {
+      component: running,
+      line: null,
+      message: `${running} never answered. Is it waiting for something that never happens?`,
+    }
+  }
+
+  /** Gives a message or an event to the box behind it, and waits for that. */
+  async function hand(from: Node, to: string, message: unknown, record: Call) {
+    running = from.id
+    const made = begin(from, to, message, record)
+    await wait(host, () => made.answer !== undefined)
+    if (!made.answer) neverAnswered()
+    await drain(host)
+    return made.answer
+  }
+
+  /** Partitions a reader failed in. It tries them again after a later request. */
+  const stuck = new Set<string>()
+
+  /** Every box a stream points to reads what it hasn't. True if any had something. */
+  async function readStreams(): Promise<boolean> {
+    let read = false
+    for (const node of job.design.nodes) {
+      if (node.type !== 'stream') continue
+      const stream = world.streamFor(node)
+      for (const { from, to } of job.design.edges) {
+        if (from !== node.id) continue
+        for (const partition of stream.unread(to)) {
+          const place = `${node.id}|${to}|${partition}`
+          if (stuck.has(place)) continue
+          for (let next = stream.next(to, partition); next; next = stream.next(to, partition)) {
+            read = true
+            // An event from an earlier request isn't part of this one's path.
+            // While only catching up, that work is the path.
+            const { record, index: sentBy } = next.extra
+            const under = !quiet && sentBy === index ? record : { ...record, calls: [] }
+            if (quiet) trace.calls.push(under)
+            const event: StreamEvent = next.event
+            const answer = await hand(node, to, event, under)
+            if (!answer || answer.status < 200 || answer.status >= 300) {
+              stuck.add(place)
+              break
+            }
+            stream.done(to, partition)
+          }
+        }
       }
     }
-    return answer
+    return read
   }
 
-  /** Lets calls that nobody waited for finish. */
-  async function drain() {
-    do await host.nextTurn()
-    while (clock.advance())
+  /** Hands over what was left on queues and streams, and whatever that leads to. */
+  async function deliver() {
+    let next = 0
+    do {
+      // Whoever takes a message may send others, which join the end.
+      for (; next < messages.length; next++) {
+        const { from, message, record } = messages[next]!
+        // A queue has one consumer: with none, the message stays where it is. A
+        // notification gives a copy to everything it points to.
+        const takers = job.design.edges.filter((edge) => edge.from === from.id)
+        for (const { to } of from.type === 'queue' ? takers.slice(0, 1) : takers) {
+          await hand(from, to, message, record)
+        }
+      }
+    } while ((await readStreams()) || next < messages.length)
   }
 
-  const response = await settle(users, entry.id, item.request, trace)
-  if (!response) return finish(null, clock.now - start)
-  const timeMs = clock.now - start
+  return {
+    answered: () => !first || first.answer !== undefined,
+
+    /** Once answered, or given up on: hands over what was left on queues. */
+    async end(): Promise<RequestRun> {
+      if (!first) {
+        if (quiet) await deliver()
+        return finish(null, 0)
+      }
+      response = first.answer
+      if (!response) {
+        neverAnswered()
+        return finish(null, clock.now - start)
+      }
+      timeMs = first.at
+      await deliver()
+      return finish(response, timeMs)
+    },
+  }
+}
+
+/** Requests that arrive at the same moment, each in the world given for it. */
+async function runTogether(
+  job: World,
+  host: LogicHost,
+  items: { item: LogicRequest; world: Sandbox }[],
+  index: number,
+  control?: Control,
+): Promise<RequestRun[]> {
+  const sent = items.map(({ item, world }) =>
+    startRequest(job, host, world, item, index, control),
+  )
+  await wait(host, () => sent.every((request) => request.answered()))
   // Without counting their time.
-  await drain()
+  await drain(host)
 
-  // A consumer may put messages on a further queue, which join the end.
-  for (let i = 0; i < messages.length; i++) {
-    const { queue, message, record } = messages[i]!
-    const consumer = job.design.edges.find((edge) => edge.from === queue.id)
-    // With nothing to take it, a message stays where it is.
-    if (!consumer) continue
-    running = queue.id
-    await settle(queue, consumer.to, message, record)
-    await drain()
+  const runs: RequestRun[] = []
+  for (const request of sent) runs.push(await request.end())
+  return runs
+}
+
+async function runRequest(
+  job: World,
+  host: LogicHost,
+  world: Sandbox,
+  item: LogicRequest,
+  index: number,
+  control?: Control,
+): Promise<RequestRun> {
+  const [run] = await runTogether(job, host, [{ item, world }], index, control)
+  return run!
+}
+
+/** Lets every reader of a stream read what it hasn't, with nothing new sent. */
+function catchUp(
+  job: World,
+  host: LogicHost,
+  world: Sandbox,
+  item: LogicRequest,
+  index: number,
+): Promise<RequestRun> {
+  return startRequest(job, host, world, item, index, undefined, true).end()
+}
+
+/** A request with something before it, in a world of its own. */
+async function runAfter(
+  job: World,
+  host: LogicHost,
+  item: LogicRequest,
+  { sent, down, lost, replay }: Before,
+  index: number,
+): Promise<RequestRun> {
+  const world = createWorld(job)
+  const server = () => (item.apart ? world.apart() : world)
+  let earlier: CodeError | null = null
+  for (const step of sent) {
+    if ('dies' in step) {
+      world.drop(step.dies as string)
+      continue
+    }
+    const together = 'together' in step ? (step.together as LogicRequest['request'][]) : null
+    const items = (together ?? [step as LogicRequest['request']]).map((request) => ({
+      item: { ...item, request, down },
+      world: together ? world.apart() : server(),
+    }))
+    for (const run of await runTogether(job, host, items, index)) earlier ??= run.error
   }
-
-  return finish(response, timeMs)
+  if (lost) world.lose(lost)
+  if (replay) world.rewind()
+  // What waited is read before anything new is sent.
+  const read = await catchUp(job, host, server(), item, index)
+  const run = await runRequest(job, host, server(), item, index)
+  const caughtUp = read.trace.calls
+  return {
+    ...run,
+    error: earlier ?? read.error ?? run.error,
+    ...(caughtUp.length > 0 && { caughtUp }),
+  }
 }
 
 /**
- * One request against a fresh set of components, for a load profile. With more
- * than one turn, the earlier ones are sent first, with everything working, and
- * the last is the one recorded.
+ * One request against a fresh set of components, for a load profile. Anything in
+ * `first`, and with more than one turn the earlier ones, is sent first with
+ * everything working, and the last is the one recorded.
  */
 export async function runOne(
   job: World,
@@ -340,9 +604,12 @@ export async function runOne(
   index: number,
   control: Control,
   turns = 1,
+  firstOffset = 0,
+  first: LogicRequest['request'][] = [],
 ): Promise<RequestRun> {
   const lens: { control?: Control } = {}
-  const world = createWorld(job, lens)
+  const world = createWorld(job, lens, held(firstOffset))
+  for (const request of first) await runRequest(job, host, world, { ...item, request }, index)
   for (let turn = 1; turn < turns; turn++) await runRequest(job, host, world, item, index)
   lens.control = control
   return runRequest(job, host, world, item, index, control)
@@ -353,7 +620,22 @@ export async function runLogic(job: LogicJob, host: LogicHost): Promise<RequestR
   const runs: RequestRun[] = []
   // One after another, so a later request finds what an earlier one cached.
   for (const [index, request] of job.requests.entries()) {
-    runs.push(await runRequest(job, host, world, request, index))
+    const { together = [], before } = request
+    if (before) {
+      runs.push(await runAfter(job, host, request, before, index))
+      continue
+    }
+    if (together.length === 0) {
+      runs.push(await runRequest(job, host, world, request, index))
+      continue
+    }
+    const items = [request.request, ...together].map((asked) => ({
+      item: { ...request, request: asked },
+      world: world.apart(),
+    }))
+    const [first, ...others] = await runTogether(job, host, items, index)
+    const error = first!.error ?? others.find((run) => run.error)?.error ?? null
+    runs.push({ ...first!, error, others })
   }
   return runs
 }

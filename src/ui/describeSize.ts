@@ -15,8 +15,27 @@ export function describeSize(type: ComponentType, model: NodeModel): string {
     return `${rate}, ${model.readMs} ms a read and ${model.writeMs} ms a write. Up to ${count(model.queueMax)} can wait.`
   }
   const each = `${count(model.serviceMs)} ms each`
+  if (model.kind === 'limiter') {
+    const { algorithm, rps, windowS, burst } = model
+    const limit = `${count(rps)} requests/s`
+    if (algorithm === 'token-bucket') {
+      return `${limit}, with a burst of up to ${count(burst)} more. The excess is turned away.`
+    }
+    if (algorithm === 'leaky-bucket') {
+      return `Lets out ${limit}. Up to ${count(burst)} can wait in line, and the rest are turned away.`
+    }
+    return `${limit}, counted as ${count(rps * windowS)} in each ${windowS} s window. The excess is turned away.`
+  }
   if (model.kind === 'queue') {
     return `Takes each message in ${count(model.serviceMs)} ms. Up to ${count(model.concurrency)} are handled at once.`
+  }
+  if (model.kind === 'stream') {
+    const partitions = model.partitions === 1 ? '1 partition' : `${model.partitions} partitions`
+    return `Takes up to ${count(model.rps)} events/s, ${each}. Each box it points to reads ${partitions} side by side, one event at a time in each.`
+  }
+  if (type === 'websocket' && model.kind === 'limit') {
+    const rate = `${count(model.readRps)} messages a second, in and out together`
+    return `Takes up to ${rate}, ${each}. The excess is turned away.`
   }
   if (model.kind === 'limit') {
     const reads = count(Math.floor(model.readRps))

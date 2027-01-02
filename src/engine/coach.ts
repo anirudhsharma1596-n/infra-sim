@@ -51,6 +51,7 @@ const uncalled: ComponentType[] = ['users', 'virtual-network']
 
 /** What adds room, by kind of component. */
 const roomFor: Partial<Record<ComponentType, string>> = {
+  notifications: 'Publish less often, or ask AWS to raise the quota.',
   'app-server': 'More instances, a bigger instance type or Auto Scaling add room.',
   cache: 'A bigger node type adds room.',
   database: 'Raise its read or write capacity, or call it less, for example with a cache.',
@@ -62,7 +63,12 @@ const roomFor: Partial<Record<ComponentType, string>> = {
   'vector-db': 'A bigger instance or read replicas add room.',
   agent: 'Raise its concurrency, or make each run shorter.',
   tool: 'Raise its concurrency, or make each run shorter.',
+  stream: 'More or bigger brokers add room.',
+  websocket: 'Send less, for example to fewer people, or ask AWS for a bigger quota.',
 }
+
+/** A rate limiter is full on purpose: what it turns away is said on its own. */
+const limits = (item: { type: ComponentType }) => item.type === 'rate-limiter'
 
 /** How many zones a component can lose one of and carry on in. */
 function zonesUsed(model: NodeModel): number | null {
@@ -84,7 +90,9 @@ function reachedBy(input: CoachInput): Set<string> {
     reached.add(call.component)
     call.calls.forEach(walk)
   }
-  for (const test of input.tests ?? []) walk(test.run.trace)
+  for (const { run } of input.tests ?? []) {
+    for (const each of [run, ...(run.others ?? [])]) walk(each.trace)
+  }
   for (const [id, seen] of Object.entries(input.load?.summary.nodes ?? {})) {
     if (seen.peakArrivals > 0) reached.add(id)
   }
@@ -158,9 +166,18 @@ function busiest({ nodes, load }: CoachInput): Busy[] {
 const overloadedNow = ({ peak, rejected }: Busy) => rejected >= 1 || peak > 1
 
 function overloaded(input: CoachInput): Finding[] {
-  return busiest(input)
-    .filter(overloadedNow)
-    .map(({ id, type, peak, rejected }) => ({
+  const refusing = busiest(input)
+    .filter((item) => limits(item) && item.rejected >= 1)
+    .map(({ id, rejected }): Finding => ({
+      level: 'problem',
+      title: `${id} turned requests away`,
+      detail: `More asked than its limit allows: over the run it turned ${count(rejected)} requests away.`,
+      lead: 'Raise its limit if what is behind it can take more, or give that more room first.',
+      nodes: [id],
+    }))
+  const full = busiest(input)
+    .filter((item) => !limits(item) && overloadedNow(item))
+    .map(({ id, type, peak, rejected }): Finding => ({
       level: 'problem',
       title: `${id} is overloaded`,
       detail: `At its busiest it was asked for ${count(peak * 100)}% of what it can do${
@@ -169,11 +186,12 @@ function overloaded(input: CoachInput): Finding[] {
       lead: roomFor[type] ?? 'Give it more room, or send it less.',
       nodes: [id],
     }))
+  return [...refusing, ...full]
 }
 
 function nearlyFull(input: CoachInput): Finding[] {
   return busiest(input)
-    .filter((item) => !overloadedNow(item) && item.peak >= NEARLY_FULL)
+    .filter((item) => !limits(item) && !overloadedNow(item) && item.peak >= NEARLY_FULL)
     .map(({ id, type, peak }) => ({
       level: 'risk',
       title: `${id} is nearly full`,
@@ -206,12 +224,14 @@ function missedTargets({ load, maxErrorRate }: CoachInput): Finding[] {
 function piledUp({ load }: CoachInput): Finding[] {
   return (load?.queues ?? [])
     .filter((queue) => queue.oldestS >= PILING_S)
-    .map(({ component, peakBacklog, oldestS }) => ({
+    .map(({ component, reader, peakBacklog, oldestS }) => ({
       level: 'problem',
-      title: `Messages pile up in ${component}`,
+      title: reader ? `${reader} falls behind on ${component}` : `Messages pile up in ${component}`,
       detail: `Up to ${count(peakBacklog)} were waiting, the longest for ${count(oldestS)} s.`,
-      lead: 'Handle more messages at once, or make each one quicker.',
-      nodes: [component],
+      lead: reader
+        ? 'Add partitions, give events keys that differ, or make each one quicker.'
+        : 'Handle more messages at once, or make each one quicker.',
+      nodes: reader ? [component, reader] : [component],
     }))
 }
 

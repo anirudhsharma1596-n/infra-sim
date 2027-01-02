@@ -5,6 +5,7 @@ import { cacheLab } from './cache.ts'
 import { dpoLab } from './dpo.ts'
 import { hashingLab } from './hashing.ts'
 import { limiterLab } from './limiter.ts'
+import { poolLab } from './pool.ts'
 import { rlhfLab } from './rlhf.ts'
 import { sftLab } from './sft.ts'
 import { topKLab } from './topk.ts'
@@ -16,6 +17,7 @@ export const labIds = [
   'cache-eviction',
   'rate-limiter',
   'load-balancing',
+  'thread-pool',
   'bloom-filter',
   'autocomplete',
   'top-k',
@@ -30,6 +32,7 @@ export const labs: Record<LabId, Lab> = {
   'cache-eviction': cacheLab,
   'rate-limiter': limiterLab,
   'load-balancing': balancerLab,
+  'thread-pool': poolLab,
   'bloom-filter': bloomLab,
   autocomplete: trieLab,
   'top-k': topKLab,

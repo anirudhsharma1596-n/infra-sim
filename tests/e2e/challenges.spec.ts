@@ -90,6 +90,45 @@ test('orders are charged after the answer, and pile up when too few are handled'
   await expect(node(page, 'queue')).toContainText('waiting')
 })
 
+test('an order is told to all at once, and a queue with too few hands is too slow', async ({
+  page,
+}) => {
+  await open(page, 'Order placed')
+  await expect(details(page)).toContainText('Someone places an order')
+
+  await openAnswer(page, 'order-placed-solution.json', 12)
+  await expect(page.getByText('7 of 7 passed')).toBeVisible()
+
+  await tab(page, 'Load')
+  await runLoad(page)
+  await expect(page.getByText('✓ Meets every target')).toBeVisible()
+  // Three queues, each given every order.
+  await expect(page.getByTestId('queues').getByRole('listitem')).toHaveCount(3)
+
+  await set(page, 'queue', 'Messages handled at once', '10')
+  await runLoad(page)
+  await expect(page.getByText('✗ Messages wait over 5 s in queue')).toBeVisible()
+})
+
+test('Notifications may tell many, and a server they tell starts with code for messages', async ({
+  page,
+}) => {
+  await open(page, 'Order placed')
+  await add(page, 'Notifications')
+  await add(page, 'Queue')
+  await add(page, 'App server')
+  await connect(page, 'topic', 'queue')
+  await connect(page, 'topic', 'app')
+  await expect(page.locator('.react-flow__edge')).toHaveCount(2)
+
+  await tab(page, 'Code')
+  await node(page, 'app').click()
+
+  await expect(page.getByRole('textbox', { name: 'Code for app' })).toContainText(
+    'Messages arrive here',
+  )
+})
+
 test('a server behind a queue starts with code for messages', async ({ page }) => {
   await open(page, 'Online shop')
   await add(page, 'Queue')
@@ -133,4 +172,78 @@ test('a Cache can evict with the code from the lab', async ({ page }) => {
   await runLoad(page)
 
   await expect(results(page)).toContainText('with your eviction code (approximate)')
+})
+
+test('tickets are oversold until the checkout takes them in one step', async ({ page }) => {
+  await open(page, 'Tickets oversold')
+  await expect(details(page)).toContainText('Tickets go on sale')
+  await expect(nodes(page)).toHaveCount(4)
+  const rush = page.getByTestId('test-rush')
+
+  await page.getByRole('button', { name: 'Run tests' }).click()
+  await expect(page.getByText('4 of 7 passed')).toBeVisible()
+  await expect(rush).toContainText('20 people were told they have a ticket, but there were only 5.')
+  await expect(rush.getByTestId('together')).toContainText(
+    'Sent 20 at the same moment: 20 answered 201.',
+  )
+
+  await openAnswer(page, 'tickets-oversold-solution.json', 5)
+  await expect(page.getByText('7 of 7 passed')).toBeVisible()
+  await expect(rush.getByTestId('together')).toContainText('5 answered 201, 15 answered 409.')
+
+  await tab(page, 'Load')
+  await runLoad(page)
+  await expect(page.getByText('✓ Meets every target')).toBeVisible()
+})
+
+test('clicks go through Kafka, and too few partitions fall behind', async ({ page }) => {
+  await open(page, 'Track every click')
+  await expect(details(page)).toContainText('A site counts what people click')
+  await expect(nodes(page)).toHaveCount(4)
+
+  await page.getByRole('button', { name: 'Run tests' }).click()
+  await expect(page.getByText('3 of 9 passed')).toBeVisible()
+
+  await openAnswer(page, 'track-every-click-solution.json', 8)
+  await expect(page.getByText('9 of 9 passed')).toBeVisible()
+  await expect(node(page, 'stream')).toContainText('60 partitions')
+
+  await tab(page, 'Load')
+  await runLoad(page)
+  await expect(page.getByText('✓ Meets every target')).toBeVisible()
+  // Each box that reads the stream keeps its own place in it.
+  await expect(page.getByTestId('queues').getByRole('listitem')).toHaveCount(2)
+
+  await set(page, 'stream', 'Partitions', '1')
+  await runLoad(page)
+  await expect(page.getByText('✗ Messages wait over 5 s in stream')).toBeVisible()
+  await expect(page.getByTestId('queues')).toContainText('stream for app2')
+  await expect(results(page)).toContainText('App server 2 falls behind on Kafka')
+  await expect(node(page, 'stream')).toContainText('falling behind')
+})
+
+test('a chat sends each message to the room, up to the WebSocket’s quota', async ({ page }) => {
+  await open(page, 'Live chat')
+  await expect(details(page)).toContainText('A team chat')
+  await expect(nodes(page)).toHaveCount(5)
+  // The server sends back to users through the WebSocket, by an arrow of its own.
+  await expect(page.locator('.react-flow__edge')).toHaveCount(5)
+  await expect(node(page, 'socket')).toContainText('10,000 connected')
+
+  await page.getByRole('button', { name: 'Run tests' }).click()
+  await expect(page.getByText('1 of 8 passed')).toBeVisible()
+
+  await openAnswer(page, 'live-chat-solution.json', 5)
+  await expect(page.getByText('8 of 8 passed')).toBeVisible()
+
+  await tab(page, 'Load')
+  await runLoad(page)
+  await expect(page.getByText('✓ Meets every target')).toBeVisible()
+  await expect(node(page, 'socket')).toContainText('38% busy')
+
+  // A smaller quota than the chat needs: messages are turned away.
+  await set(page, 'socket', 'Messages a second allowed', '1000')
+  await runLoad(page)
+  await expect(results(page)).toContainText('Send a message')
+  await expect(node(page, 'socket')).toContainText('overloaded')
 })

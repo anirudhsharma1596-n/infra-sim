@@ -1,0 +1,220 @@
+{
+  "version": 1,
+  "scenarioId": "orders",
+  "provider": "aws",
+  "seed": 1,
+  "nodes": [
+    {
+      "id": "users",
+      "type": "users",
+      "x": 0,
+      "y": 0,
+      "params": {
+        "aws": {},
+        "azure": {}
+      }
+    },
+    {
+      "id": "lb",
+      "type": "load-balancer",
+      "x": 240,
+      "y": 0,
+      "params": {
+        "aws": {},
+        "azure": {}
+      }
+    },
+    {
+      "id": "app",
+      "type": "app-server",
+      "x": 480,
+      "y": 0,
+      "params": {
+        "aws": {
+          "zones": "2"
+        },
+        "azure": {}
+      },
+      "code": "async function handle(req, send, memory) {\n  if (!req.token) return { status: 401, body: 'Please log in' }\n  const key = 'order:' + req.token\n\n  if (req.path === '/order') {\n    const order = { item: req.item, status: 'placed' }\n    const saved = await send('db', { op: 'put', key, value: order })\n    if (saved.status !== 200) return saved\n\n    // One message, however many want to hear it.\n    const told = await send('topic', { user: req.token, item: req.item })\n    return told.status === 202 ? { status: 202, body: 'Order received' } : told\n  }\n\n  if (req.path === '/status') return await send('db', { op: 'get', key })\n\n  return { status: 404, body: 'Not found' }\n}\n",
+      "python": "async def handle(req, send, memory):\n    if not req.get('token'):\n        return {'status': 401, 'body': 'Please log in'}\n    key = 'order:' + req['token']\n\n    if req['path'] == '/order':\n        order = {'item': req.get('item'), 'status': 'placed'}\n        saved = await send('db', {'op': 'put', 'key': key, 'value': order})\n        if saved['status'] != 200:\n            return saved\n\n        # One message, however many want to hear it.\n        told = await send('topic', {'user': req['token'], 'item': req.get('item')})\n        if told['status'] == 202:\n            return {'status': 202, 'body': 'Order received'}\n        return told\n\n    if req['path'] == '/status':\n        return await send('db', {'op': 'get', 'key': key})\n\n    return {'status': 404, 'body': 'Not found'}\n"
+    },
+    {
+      "id": "topic",
+      "type": "notifications",
+      "x": 720,
+      "y": 0,
+      "params": {
+        "aws": {},
+        "azure": {}
+      }
+    },
+    {
+      "id": "queue",
+      "type": "queue",
+      "x": 960,
+      "y": 0,
+      "params": {
+        "aws": {
+          "concurrency": 300
+        },
+        "azure": {}
+      }
+    },
+    {
+      "id": "queue2",
+      "type": "queue",
+      "x": 960,
+      "y": 130,
+      "params": {
+        "aws": {
+          "concurrency": 300
+        },
+        "azure": {}
+      }
+    },
+    {
+      "id": "queue3",
+      "type": "queue",
+      "x": 960,
+      "y": -130,
+      "params": {
+        "aws": {
+          "concurrency": 50
+        },
+        "azure": {}
+      }
+    },
+    {
+      "id": "app2",
+      "type": "app-server",
+      "x": 1200,
+      "y": 0,
+      "params": {
+        "aws": {
+          "zones": "2"
+        },
+        "azure": {}
+      },
+      "code": "async function handle(order, send, memory) {\n  return await send('mail', { op: 'email', to: order.user, text: 'We have your order.' })\n}\n",
+      "python": "async def handle(order, send, memory):\n    message = {'op': 'email', 'to': order['user'], 'text': 'We have your order.'}\n    return await send('mail', message)\n"
+    },
+    {
+      "id": "app3",
+      "type": "app-server",
+      "x": 1200,
+      "y": 130,
+      "params": {
+        "aws": {
+          "zones": "2"
+        },
+        "azure": {}
+      },
+      "code": "async function handle(order, send, memory) {\n  return await send('mail', { op: 'sms', to: order.user, text: 'We have your order.' })\n}\n",
+      "python": "async def handle(order, send, memory):\n    message = {'op': 'sms', 'to': order['user'], 'text': 'We have your order.'}\n    return await send('mail', message)\n"
+    },
+    {
+      "id": "app4",
+      "type": "app-server",
+      "x": 1200,
+      "y": -130,
+      "params": {
+        "aws": {
+          "zones": "2"
+        },
+        "azure": {}
+      },
+      "code": "async function handle(order, send, memory) {\n  const value = { item: order.item, status: 'packing' }\n  return await send('db', { op: 'put', key: 'order:' + order.user, value })\n}\n",
+      "python": "async def handle(order, send, memory):\n    value = {'item': order['item'], 'status': 'packing'}\n    return await send('db', {'op': 'put', 'key': 'order:' + order['user'], 'value': value})\n"
+    },
+    {
+      "id": "mail",
+      "type": "email-sms",
+      "x": 1440,
+      "y": 65,
+      "params": {
+        "aws": {},
+        "azure": {}
+      }
+    },
+    {
+      "id": "db",
+      "type": "database",
+      "x": 1440,
+      "y": -130,
+      "params": {
+        "aws": {
+          "rcu": 1200,
+          "wcu": 1000
+        },
+        "azure": {}
+      }
+    }
+  ],
+  "edges": [
+    {
+      "from": "users",
+      "to": "lb"
+    },
+    {
+      "from": "lb",
+      "to": "app"
+    },
+    {
+      "from": "app",
+      "to": "db"
+    },
+    {
+      "from": "app",
+      "to": "topic"
+    },
+    {
+      "from": "topic",
+      "to": "queue"
+    },
+    {
+      "from": "topic",
+      "to": "queue2"
+    },
+    {
+      "from": "topic",
+      "to": "queue3"
+    },
+    {
+      "from": "queue",
+      "to": "app2"
+    },
+    {
+      "from": "queue2",
+      "to": "app3"
+    },
+    {
+      "from": "queue3",
+      "to": "app4"
+    },
+    {
+      "from": "app2",
+      "to": "mail"
+    },
+    {
+      "from": "app3",
+      "to": "mail"
+    },
+    {
+      "from": "app4",
+      "to": "db"
+    }
+  ],
+  "traffic": {
+    "rps": 1000,
+    "mix": {
+      "order": 0.3,
+      "status": 0.7
+    },
+    "durationS": 60,
+    "pattern": "steady",
+    "averageRps": 100
+  },
+  "failures": [],
+  "requests": [],
+  "records": ""
+}

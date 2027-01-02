@@ -8,6 +8,8 @@ export const serviceMs: Record<ComponentType, Fact> = {
   users: guess(0),
   'api-gateway': guess(5),
   'load-balancer': guess(1),
+  // Looking up one count and passing the request on.
+  'rate-limiter': guess(1),
   'virtual-network': guess(0),
   cdn: guess(2),
   'app-server': guess(10),
@@ -28,8 +30,16 @@ export const serviceMs: Record<ComponentType, Fact> = {
   tool: guess(20),
   // Putting one message on, or taking it off.
   queue: guess(10),
+  // Taking one message to pass on.
+  notifications: guess(15),
+  // Adding one event, and waiting for its copies.
+  stream: guess(5),
+  // Taking a message in, or sending one down an open connection.
+  websocket: guess(5),
   // A card payment at another company.
   payment: guess(1500),
+  // An email or a text through another company.
+  'email-sms': guess(500),
 }
 
 /** Network time for a message to cross one arrow, in either direction. */
