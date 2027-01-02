@@ -152,7 +152,12 @@ AI models are simulated with scripted answers: no API key, no cost, the same res
   4. Supervisor (a loop in a loop) and handoff. **Done 2027-01-02.**
   5. A critic: "repeat until it passes". **Done 2027-01-02.**
   6. Failures and human approval. **Done 2027-01-02.** That finishes the plan.
-  A "Trace" screen for one request comes later (the user's choice).
+- Trace, one request followed move by move, planned with the user on 2027-01-02:
+  1. Record what each box gets and gives back, and list it in a Trace tab. **Done 2027-01-02.**
+  2. Play it on the canvas. Connections stay as they are and the data flows over them; inside an
+     Agent Loop, which has none drawn, the loop shows arrows made from the step numbers (the
+     user's choice). **Done 2027-01-02.** That finishes the plan.
+  Also asked for "later": a plain Yes/No choice for an LLM check.
 - Code can be written in JavaScript or Python, everywhere code is written (2027-01-01). Java and
   Go were asked about and left out: Java would need a paid licence or a server.
 
@@ -640,6 +645,8 @@ AI models are simulated with scripted answers: no API key, no cost, the same res
 
 - "Start live run" plays 600 s. The sandbox runs once; every change after that only works the load
   maths out again, all 600 s of it, from `input` + `failures` + `changes` (`src/store/loadStore.ts`).
+- The canvas's lines move only while a run (live or finished) is playing. Stopped or paused,
+  it still shows that second's numbers, with still lines.
 - A change counts from the next second, and playing waits for the calculation, so a second that
   has been shown never changes. `tests/engine/live.test.ts` checks that earlier seconds stay
   exactly the same.
@@ -705,7 +712,12 @@ AI models are simulated with scripted answers: no API key, no cost, the same res
   way, and takes its boxes along when moved.
 - A step has an arrow from the loop in `project.edges`, which is not drawn, so that `send`, load
   runs, cost and the coach work as usual. Drawing an arrow from a loop is refused. A file without
-  those arrows gets them.
+  those arrows gets them. The arrows seen inside a loop are not these (see "How the Trace works").
+- A loop is dragged bigger or smaller by its bottom-right corner (`ui/canvas/LoopResize.tsx`),
+  never smaller than its boxes need. Spare height goes between the rows and the boxes stay
+  centred across, and what is beyond the right and bottom edges moves with them (`resizeLoop`).
+  The node keeps `width` and `height` only when dragged. A double click or Enter fits it again;
+  the arrow keys resize it too. It changes only the picture, so results stay current.
 - Its code is written from the boxes and settings, in JavaScript or Python (`loopCode`), and is
   what runs: `codeFor` never reads code saved on the box. It shows, read only, on the Code tab.
 - The setting "Who picks the next step" is "Your numbers" (`sequential`) or "The model"
@@ -771,4 +783,29 @@ AI models are simulated with scripted answers: no API key, no cost, the same res
 - Not modelled: how long the person takes, who is asked and how, saving the run while it
   waits and what that costs, undoing what earlier steps did after a no, and waiting between
   tries.
+
+## How the Trace works
+
+- The engine notes each move as it happens (`RequestRun.moves`, `logic/run.ts`): a message, its
+  answer, or a person's yes or no. Only in test runs, not load profiles. The data is JSON text,
+  cut at 2,000 characters (`logic/moves.ts`), and `call` puts an answer with its message.
+- `after` marks what happened once the user had an answer: queues, notifications, and what runs
+  after a person's yes. The 202 while a person is asked is a move of its own.
+- Every result has a Trace button; the tab is `ui/dock/TracePanel.tsx` and `store/traceStore.ts`.
+- Only the first of requests sent together is followed. Events earlier requests left in Kafka,
+  and a test's `before` part, aren't listed.
+- MicroPython doesn't keep a dict's order, so Python data may show its keys in another order.
+- The canvas plays the picked move: its data travels along a connection, an answer going back.
+  Play, Pause and speed are in the Trace tab. It shows only while that tab is chosen and the run
+  matches the design (`ui/canvas/useTraced.ts`); hiding the panel keeps it.
+- An Agent Loop always shows arrows between its boxes, made from its numbers (`engine/flow.ts`):
+  in, step to step, from the model to each box it may pick, to the check, "no" back to the start,
+  and out (dashed). They are only a picture: not in `project.edges`, and can't be picked or
+  deleted.
+- `legsOf` says which arrows each move travels. What a step gives back waits at its box, with a
+  note, until the next step is given it.
+- Pointing at the data on the canvas, or at a box's note, opens all of it over the canvas at
+  reading size (`ui/canvas/usePeek.tsx`). Playing waits while it is open.
+- A push to a user is seen as far as the WebSocket: the hop to Users isn't a move.
+- Not built: load and live runs, and what happens inside a box.
 

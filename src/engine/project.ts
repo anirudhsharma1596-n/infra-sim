@@ -11,12 +11,18 @@ const paramsSchema = z.record(z.string(), z.unknown())
 export const languages = ['javascript', 'python'] as const
 export type Language = (typeof languages)[number]
 
+/** As far as an Agent Loop can be dragged out. */
+export const MAX_LOOP_SIZE = 20_000
+
 const nodeSchema = z.object({
   /** Readable, because user code calls components by id. */
   id: z.string().regex(NODE_ID),
   type: z.enum(componentTypes),
   x: z.number(),
   y: z.number(),
+  /** An Agent Loop that was dragged to more room than its boxes need. */
+  width: z.number().int().positive().max(MAX_LOOP_SIZE).optional(),
+  height: z.number().int().positive().max(MAX_LOOP_SIZE).optional(),
   /** Kept per provider, so switching back loses nothing. */
   params: z.object({ aws: paramsSchema, azure: paramsSchema }),
   /** Only present once the learner has changed the starting code. */

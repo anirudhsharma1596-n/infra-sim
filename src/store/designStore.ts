@@ -90,6 +90,8 @@ interface DesignState {
   connect: (from: string, to: string) => void
   remove: (nodeIds: string[], edges: ProjectEdge[]) => void
   move: (moves: ({ id: string } & design.Point)[], dragging: boolean) => void
+  /** Drags an Agent Loop to another size. Null fits it to its boxes again. */
+  resize: (id: string, size: { width: number; height: number } | null, dragging: boolean) => void
   /** Changes a component's setting. */
   setParam: (id: string, key: string, value: unknown) => void
   /** Makes a box the last step of an Agent Loop. */
@@ -307,6 +309,19 @@ export const useDesignStore = create<DesignState>()((set, get) => {
       if (changed) commit(settled.project, before)
       else set({ project: before })
       if (settled.notice) set({ notice: settled.notice })
+    },
+
+    resize: (id, size, dragging) => {
+      const { project, beforeMove } = get()
+      // Worked out from how it was when the drag began, so that nothing drifts.
+      const before = beforeMove ?? project
+      const next = design.resizeLoop(before, id, size)
+      if (dragging) {
+        set({ project: next, beforeMove: before })
+        return
+      }
+      set({ project: before, beforeMove: null })
+      commit(next, before)
     },
 
     setParam: (id, key, value) => commit(design.setParam(get().project, id, key, value)),

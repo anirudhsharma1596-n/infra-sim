@@ -17,7 +17,8 @@ export const MAX_TRIES = 5
 /** Room around the steps. The left holds their numbers. */
 export const LOOP = {
   left: 44,
-  right: 16,
+  /** Room for an arrow that goes round a box. */
+  right: 44,
   top: 56,
   bottom: 18,
   /** Between two steps. */
@@ -170,25 +171,37 @@ export function rowsOf(nodes: readonly ProjectNode[], loopId: string): ProjectNo
   return rows.filter((row) => row.length > 0)
 }
 
+/** A box's place in its loop, and how much of any spare room it moves by. */
+interface Spot {
+  x: number
+  y: number
+  across: number
+  down: number
+}
+
 /**
- * Where each box of a loop sits, from the loop's corner, and how big that makes
- * it. Boxes are stacked, but a row with a loop in it is laid side by side.
+ * A loop with its boxes packed together, which is as small as it can be. They are
+ * stacked, but a row with a loop in it is laid side by side.
  */
-function layout(nodes: readonly ProjectNode[], loopId: string) {
-  const offsets = new Map<string, { x: number; y: number }>()
+function packed(nodes: readonly ProjectNode[], loopId: string) {
+  const spots = new Map<string, Spot>()
   let y = LOOP.top
   let widest = NODE_WIDTH
-  for (const [i, members] of rowsOf(nodes, loopId).entries()) {
+  const rows = rowsOf(nodes, loopId)
+  for (const [i, members] of rows.entries()) {
     if (i > 0) y += LOOP.gap
+    // Spare height goes between the rows. A single row has it around its boxes.
+    const between = rows.length > 1 ? i / (rows.length - 1) : null
     if (members.some((node) => node.type === 'agent-loop')) {
       let x = LOOP.left
       let tallest = 0
-      for (const node of members) {
+      for (const [j, node] of members.entries()) {
         const size =
           node.type === 'agent-loop'
             ? loopSize(nodes, node.id)
             : { width: NODE_WIDTH, height: NODE_HEIGHT }
-        offsets.set(node.id, { x, y })
+        const across = (j + 1) / (members.length + 1)
+        spots.set(node.id, { x, y, across, down: between ?? 0.5 })
         x += size.width + LOOP.beside
         tallest = Math.max(tallest, size.height)
       }
@@ -198,13 +211,44 @@ function layout(nodes: readonly ProjectNode[], loopId: string) {
     }
     for (const [j, node] of members.entries()) {
       if (j > 0) y += LOOP.sameGap
-      offsets.set(node.id, { x: LOOP.left, y })
+      const down = between ?? (j + 1) / (members.length + 1)
+      spots.set(node.id, { x: LOOP.left, y, across: 0.5, down })
       y += NODE_HEIGHT
     }
   }
   // An empty loop keeps room for one, to drop it into.
-  if (offsets.size === 0) y += NODE_HEIGHT
-  return { offsets, width: LOOP.left + widest + LOOP.right, height: y + LOOP.bottom }
+  if (spots.size === 0) y += NODE_HEIGHT
+  return { spots, width: LOOP.left + widest + LOOP.right, height: y + LOOP.bottom }
+}
+
+/** As small as a loop can be dragged. */
+export function neededSize(
+  nodes: readonly ProjectNode[],
+  loopId: string,
+): { width: number; height: number } {
+  const { width, height } = packed(nodes, loopId)
+  return { width, height }
+}
+
+/**
+ * Where each box of a loop sits, from the loop's corner, and how big the loop is.
+ * One that was dragged bigger has its boxes spread out to fill it.
+ */
+function layout(nodes: readonly ProjectNode[], loopId: string) {
+  const need = packed(nodes, loopId)
+  const loop = nodes.find((node) => node.id === loopId)
+  const width = Math.max(need.width, loop?.width ?? 0)
+  const height = Math.max(need.height, loop?.height ?? 0)
+  const offsets = new Map(
+    [...need.spots].map(([id, spot]) => [
+      id,
+      {
+        x: spot.x + Math.round((width - need.width) * spot.across),
+        y: spot.y + Math.round((height - need.height) * spot.down),
+      },
+    ]),
+  )
+  return { offsets, width, height }
 }
 
 export function loopSize(

@@ -1,3 +1,4 @@
+import { IconRoute } from '@tabler/icons-react'
 import { designOf } from '../../engine/logic/job.ts'
 import {
   describeAnswers,
@@ -14,6 +15,7 @@ import { useDesignStore } from '../../store/designStore.ts'
 import { useDockStore } from '../../store/dockStore.ts'
 import { useRunStore, type TestResult } from '../../store/runStore.ts'
 import { designSignature } from '../../store/signature.ts'
+import { useTraceStore } from '../../store/traceStore.ts'
 import { TestCharges } from './Charges.tsx'
 import { RequestEditor } from './RequestEditor.tsx'
 import { Review } from './Review.tsx'
@@ -158,6 +160,17 @@ function TestRow({ test, number, result, showAnswer }: TestRowProps) {
             </p>
           ))}
           <TestCharges run={result.run} />
+          {result.run.moves && (
+            <button
+              type="button"
+              className={button}
+              aria-label={`Trace ${number}. ${test.name}`}
+              onClick={() => useTraceStore.getState().follow(number - 1)}
+            >
+              <IconRoute size={16} aria-hidden="true" />
+              Trace
+            </button>
+          )}
         </div>
       )}
     </li>

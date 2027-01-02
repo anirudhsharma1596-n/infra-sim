@@ -150,6 +150,24 @@ export interface Before {
   replay?: boolean
 }
 
+/** One thing that crossed between two components while a request was dealt with. */
+export interface Move {
+  /** A message on its way to a box, its answer on the way back, or a person's yes or no. */
+  kind: 'send' | 'answer' | 'person'
+  from: string
+  to: string
+  /** What was sent or answered, as JSON text. With a person, 'yes' or 'no'. */
+  data: string
+  /** The status of an answer. */
+  status?: number
+  /** Which call it belongs to, so a message and its answer can be put together. */
+  call?: number
+  /** Milliseconds since the request left Users. */
+  atMs: number
+  /** It happened once the user already had an answer. */
+  after?: boolean
+}
+
 export interface RequestRun {
   response: SimResponse | null
   /** The request as it left Users. */
@@ -163,6 +181,8 @@ export interface RequestRun {
   caughtUp?: Call[]
   /** What was sent down open connections while this request was dealt with. */
   pushed?: Push[]
+  /** Everything sent and answered, in the order it happened. Not in load profiles. */
+  moves?: Move[]
   /** What it came to once a person had answered, after the user was told to wait. */
   later?: SimResponse
 }

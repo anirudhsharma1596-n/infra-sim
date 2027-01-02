@@ -14,11 +14,12 @@ import {
   loopSize,
   MAX_STEP,
   MAX_TRIES,
+  neededSize,
   picksOf,
   stepsOf,
   tidyLoops,
 } from './loop.ts'
-import type { Project, ProjectEdge, ProjectNode } from './project.ts'
+import { MAX_LOOP_SIZE, type Project, type ProjectEdge, type ProjectNode } from './project.ts'
 import { renameInCode } from './rename.ts'
 import { NODE_HEIGHT, NODE_WIDTH } from './size.ts'
 import { idFrom, MAX_NAME, NODE_ID, type ToolInput } from './tools.ts'
@@ -446,6 +447,43 @@ function makeRoom(project: Project, loopId: string): Project {
     next = moveNodes(next, [{ id: node.id, ...below }])
   }
   return next
+}
+
+/** Moves what is beyond a loop's right and bottom edges as far as they moved. */
+function slide(before: Project, after: Project, loopId: string): Project {
+  const loop = before.nodes.find((node) => node.id === loopId)!
+  const [was, is] = [loopSize(before.nodes, loopId), loopSize(after.nodes, loopId)]
+  const moves = after.nodes
+    .filter((node) => !node.loop && node.id !== loopId)
+    .map((node) => ({
+      id: node.id,
+      x: node.x >= loop.x + was.width ? node.x + is.width - was.width : node.x,
+      y: node.y >= loop.y + was.height ? node.y + is.height - was.height : node.y,
+    }))
+  return moveNodes(after, moves)
+}
+
+/**
+ * Makes a loop the size it was dragged to, though never smaller than its boxes
+ * need. Null goes back to fitting them. What is beyond it moves with its edges.
+ */
+export function resizeLoop(
+  project: Project,
+  id: string,
+  size: { width: number; height: number } | null,
+): Project {
+  const node = project.nodes.find((other) => other.id === id)
+  if (node?.type !== 'agent-loop') return project
+  const need = neededSize(project.nodes, id)
+  const changed: ProjectNode = { ...node }
+  for (const side of ['width', 'height'] as const) {
+    const chosen = size && Math.min(MAX_LOOP_SIZE, Math.round(size[side]))
+    if (chosen && chosen > need[side]) changed[side] = chosen
+    else delete changed[side]
+  }
+  if (changed.width === node.width && changed.height === node.height) return project
+  const nodes = project.nodes.map((other) => (other === node ? changed : other))
+  return slide(project, tidyLoops({ ...project, nodes }), outermost(project, id))
 }
 
 /** Puts a box, with whatever is in it, under a loop where it can't be taken for a step. */

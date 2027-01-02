@@ -9,7 +9,7 @@ import { VirtualClock } from '../../src/engine/logic/clock.ts'
 import { buildJob } from '../../src/engine/logic/job.ts'
 import { judge } from '../../src/engine/logic/judge.ts'
 import { runLogic } from '../../src/engine/logic/run.ts'
-import type { LogicHost, Scenario } from '../../src/engine/logic/types.ts'
+import type { LogicHost, RequestRun, Scenario } from '../../src/engine/logic/types.ts'
 import type { Project } from '../../src/engine/project.ts'
 import { pythonSolution as balancer } from '../../src/labs/balancer/python.ts'
 import { pythonSolution as bloom } from '../../src/labs/bloom/python.ts'
@@ -67,6 +67,24 @@ const run = (project: Project, scenario: Scenario) =>
 
 const inPython = (project: Project): Project => ({ ...project, language: 'python' })
 
+/** What crossed, as a value. Text cut short can't be read back, so all of it is alike. */
+function crossed(data: string): unknown {
+  if (data.endsWith('…')) return 'cut short'
+  try {
+    return JSON.parse(data) as unknown
+  } catch {
+    return data
+  }
+}
+
+// MicroPython doesn't keep a dict's order, so the text of what crossed differs.
+const asValues = (runs: RequestRun[]): unknown[] =>
+  runs.map((run) => ({
+    ...run,
+    moves: run.moves?.map((move) => ({ ...move, data: crossed(move.data) })),
+    ...(run.others && { others: asValues(run.others) }),
+  }))
+
 function untouched(project: Project): Project {
   return {
     ...project,
@@ -100,13 +118,13 @@ describe.each(challenges)('%s in Python', (_, scenario, make) => {
     expect(runs.map((result) => result.error)).toEqual(runs.map(() => null))
     expect(scenario.tests.filter((test, i) => !judge(test, runs[i]!).passed)).toEqual([])
     // The same answers by the same paths in the same time.
-    expect(runs).toEqual(inJavaScript)
+    expect(asValues(runs)).toEqual(asValues(inJavaScript))
   })
 
   it('starts where the JavaScript starting code does', async () => {
     const inJavaScript = await run(untouched(make()), scenario)
     const runs = await run(inPython(untouched(make())), scenario)
-    expect(runs).toEqual(inJavaScript)
+    expect(asValues(runs)).toEqual(asValues(inJavaScript))
   })
 })
 

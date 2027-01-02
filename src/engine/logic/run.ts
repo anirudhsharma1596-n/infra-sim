@@ -9,6 +9,7 @@ import { createRng, type Rng } from '../rng.ts'
 import { createAlgorithm } from './algorithm.ts'
 import { createBuiltIn, tokensOf, type BuiltIn } from './builtins.ts'
 import { describeError, plain, SimError } from './errors.ts'
+import { textOf } from './moves.ts'
 import { chargeOf, createProvider, orderOf, type Happens, type Provider } from './payment.ts'
 import { createStream, type StreamEvent } from './stream.ts'
 import type {
@@ -21,6 +22,7 @@ import type {
   LogicJob,
   LogicRequest,
   Memory,
+  Move,
   ProviderScript,
   Push,
   RequestRun,
@@ -314,6 +316,12 @@ function startRequest(
   /** Messages on queues and notifications, handed over once Users has an answer. */
   const messages: { from: Node; message: unknown; record: Call }[] = []
   const pushed: Push[] = []
+  /** What crossed between components. A load profile has no use for it. */
+  const moves: Move[] | null = control ? null : []
+  /** Users has had its answer, so what happens now is after it. */
+  let answered = false
+  /** Handing on an event an earlier request sent, which isn't part of this one. */
+  let muted = false
   /** How many times each box has been called, for those that fail at first. */
   const tried = new Map<string, number>()
   /** Boxes a person has said yes to, so trying one again doesn't ask twice. */
@@ -325,6 +333,27 @@ function startRequest(
   let early: { answer: SimResponse; at: number } | undefined
   const ask = (component: string) =>
     new Promise<void>((answer) => asking.push({ component, answer }))
+
+  function track(
+    call: number,
+    kind: Move['kind'],
+    from: string,
+    to: string,
+    value: unknown,
+    status?: number,
+  ) {
+    if (!moves || muted) return
+    moves.push({
+      kind,
+      from,
+      to,
+      data: kind === 'person' ? String(value) : textOf(value),
+      ...(status !== undefined && { status }),
+      call,
+      atMs: clock.now - start,
+      ...((late || answered) && { after: true }),
+    })
+  }
 
   const calledBy = (from: Node, to: string) =>
     job.design.edges.some((edge) => edge.from === from.id && edge.to === to)
@@ -438,6 +467,7 @@ function startRequest(
     const path = route(job.design, from.id, target.id)
     if (!path.ok) throw new SimError(path.reason)
     calls += 1
+    const number = calls
     if (calls > MAX_CALLS) {
       throw new SimError(`There were more than ${MAX_CALLS} calls for one request. Is it a loop?`)
     }
@@ -489,6 +519,9 @@ function startRequest(
     }
     const refused = record.approval === 'no'
     if (record.approval === 'yes') allowed.add(target.id)
+    if (record.approval) track(number, 'person', from.id, target.id, record.approval)
+    // Noted before the box has it, as its code may change what it was given.
+    if (!refused) track(number, 'send', from.id, target.id, copy)
     const turned =
       !refused && target.type !== 'algorithm' && control?.rejects(target.id, side, asked, once)
     if (!record.blocked && turned) record.rejected = true
@@ -571,6 +604,8 @@ function startRequest(
     }
     record.status = response.status
     record.endMs = clock.now - start
+    if (!refused) track(number, 'answer', target.id, from.id, response.body, response.status)
+    if (from.id === users.id) answered = true
     // The caller's code carries on from here.
     if (components[from.type].runtime === 'user-code' && running !== from.id) {
       running = from.id
@@ -593,6 +628,7 @@ function startRequest(
       error,
       ...(pushed.length > 0 && { pushed }),
       ...(later && { later }),
+      ...(moves && moves.length > 0 && { moves }),
     }
   }
 
@@ -649,6 +685,14 @@ function startRequest(
         answer: { status: 202, body: { waitingForApproval } },
         at: clock.now - start + hopMs.value,
       }
+      moves?.push({
+        kind: 'answer',
+        from: entry!.id,
+        to: users.id,
+        data: textOf(early.answer.body),
+        status: early.answer.status,
+        atMs: early.at,
+      })
       late = true
     }
     for (const { answer } of asking.splice(0)) answer()
@@ -687,7 +731,9 @@ function startRequest(
             const under = !quiet && sentBy === index ? record : { ...record, calls: [] }
             if (quiet) trace.calls.push(under)
             const event: StreamEvent = next.event
+            muted = under !== record
             const answer = await hand(node, to, event, under)
+            muted = false
             if (!answer || answer.status < 200 || answer.status >= 300) {
               stuck.add(place)
               break

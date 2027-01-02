@@ -36,6 +36,22 @@ test.beforeEach(async ({ page }) => {
 
 test.afterEach(() => expect(problems).toEqual([]))
 
+test('the lines move only while the run is playing', async ({ page }) => {
+  const moving = page.locator('.react-flow__edge.animated')
+  await expect.poll(() => moving.count()).toBeGreaterThan(0)
+
+  await button(page, 'Pause').click()
+  await expect(moving).toHaveCount(0)
+  await button(page, 'Resume').click()
+  await expect.poll(() => moving.count()).toBeGreaterThan(0)
+
+  await button(page, 'Stop').click()
+  await expect(page.getByText('These are the results of your live run')).toBeVisible()
+  await expect(moving).toHaveCount(0)
+  // The canvas still says how busy each box was.
+  await expect(node(page, 'app')).toContainText('busy')
+})
+
 test('more traffic overloads the servers, and adding one fixes it', async ({ page }) => {
   await expect(live(page)).toContainText('✓ Every request is meeting its target right now')
   await expect(node(page, 'app')).toContainText('63% busy')

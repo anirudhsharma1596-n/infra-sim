@@ -4,6 +4,7 @@ import { z } from 'zod'
 import { componentTypes } from '../catalog/types.ts'
 import { resultShape } from '../dsa/engine/schema.ts'
 import type { Visit } from '../engine/load/types.ts'
+import { MAX_DATA } from '../engine/logic/moves.ts'
 import type { Call } from '../engine/logic/types.ts'
 
 const responseSchema = z.object({ status: z.number(), body: z.unknown() })
@@ -50,11 +51,24 @@ const errorSchema = z.object({
   message: z.string(),
 })
 
+const moveSchema = z.object({
+  kind: z.enum(['send', 'answer', 'person']),
+  from: z.string(),
+  to: z.string(),
+  data: z.string().max(MAX_DATA + 1),
+  status: z.number().optional(),
+  call: z.number().optional(),
+  atMs: z.number(),
+  after: z.boolean().optional(),
+})
+
 const oneRunSchema = z.object({
   response: responseSchema.nullable(),
   trace: callSchema,
   timeMs: z.number(),
   error: errorSchema.nullable(),
+  /** Everything sent and answered. */
+  moves: z.array(moveSchema).max(1000).optional(),
 })
 
 const runSchema = oneRunSchema.extend({

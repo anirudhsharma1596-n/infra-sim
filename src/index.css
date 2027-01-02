@@ -45,6 +45,7 @@
   --tab-chat: #be185d;
   --tab-code: #1d4ed8;
   --tab-tests: #166534;
+  --tab-trace: #a21caf;
   --tab-load: #b23a0a;
   --tab-coach: #6d28d9;
   --tab-help: #0e6b85;
@@ -60,6 +61,8 @@
   --p95: #257de0;
   --p99: #0f4a96;
   --grid: #e2e8f0;
+  /* Data on its way along a connection. It follows the theme's load colour. */
+  --flow: var(--tab-load);
 }
 
 :root[data-theme='dark'] {
@@ -93,6 +96,7 @@
   --tab-chat: #f9a8d4;
   --tab-code: #93c5fd;
   --tab-tests: #6ee7a0;
+  --tab-trace: #f0abfc;
   --tab-load: #fdba74;
   --tab-coach: #c4b5fd;
   --tab-help: #67e8f9;
@@ -133,11 +137,12 @@
   --color-tab-chat: var(--tab-chat);
   --color-tab-code: var(--tab-code);
   --color-tab-tests: var(--tab-tests);
+  --color-tab-trace: var(--tab-trace);
   --color-tab-load: var(--tab-load);
   --color-tab-coach: var(--tab-coach);
   --color-tab-help: var(--tab-help);
-  /* What is moving or working on the DSA canvas. */
-  --color-flow: var(--tab-load);
+  /* What is moving or working, as an algorithm or a request is played. */
+  --color-flow: var(--flow);
 }
 
 body {

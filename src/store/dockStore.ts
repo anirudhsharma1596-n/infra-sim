@@ -1,9 +1,9 @@
-// The panel under the canvas: the code editor, the tests, the load test, the
-// coach and, for the chatbot, the chat.
+// The panel under the canvas: the code editor, the tests, the trace of one
+// request, the load test, the coach and, for the chatbot, the chat.
 import { create } from 'zustand'
 import { useDesignStore } from './designStore.ts'
 
-type Tab = 'chat' | 'code' | 'tests' | 'load' | 'coach'
+type Tab = 'chat' | 'code' | 'tests' | 'trace' | 'load' | 'coach'
 
 interface DockState {
   tab: Tab

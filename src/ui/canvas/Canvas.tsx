@@ -18,6 +18,7 @@ import { networkOf } from '../../catalog/setup.ts'
 import { componentTypes, type ComponentType } from '../../catalog/types.ts'
 import { useComponentStore } from '../../dsa/store/componentStore.ts'
 import { displayName, isPush, NODE_HEIGHT, NODE_WIDTH } from '../../engine/design.ts'
+import { loopArrows } from '../../engine/flow.ts'
 import {
   ancestorsOf,
   criticOf,
@@ -27,9 +28,10 @@ import {
   loopSize,
   maxRoundsOf,
   maxTurnsOf,
+  neededSize,
   picksOf,
-  rulesOf,
   planOf,
+  rulesOf,
 } from '../../engine/loop.ts'
 import type { ProjectNode } from '../../engine/project.ts'
 import { edgeId, useDesignStore } from '../../store/designStore.ts'
@@ -40,7 +42,10 @@ import { useLoadTick } from '../useLoadTick.ts'
 import { ComponentNode, type CanvasNode } from './ComponentNode.tsx'
 import { FIT } from './fit.ts'
 import { LoopNode } from './LoopNode.tsx'
+import { arrowShape } from './loopPaths.ts'
 import { PushEdge } from './PushEdge.tsx'
+import { InsideLoop, Wire } from './TracedEdges.tsx'
+import { useTraced } from './useTraced.ts'
 import { DRAG_TYPE } from './dragType.ts'
 import { typesOf } from '../nav/sections.ts'
 
@@ -78,6 +83,7 @@ function loopData(node: ProjectNode, nodes: ProjectNode[]) {
     : 'in order'
   const rounds = maxRoundsOf(node)
   return {
+    need: neededSize(nodes, node.id),
     steps: held,
     how: criticOf(nodes, node.id)
       ? `${how}, up to ${rounds} ${rounds === 1 ? 'round' : 'rounds'}`
@@ -86,7 +92,23 @@ function loopData(node: ProjectNode, nodes: ProjectNode[]) {
       held > 0 ? (emptyProblem(nodes, node.id) ?? decidingProblem(planOf(nodes, node.id))) : null,
   }
 }
-const edgeTypes = { push: PushEdge }
+const edgeTypes = { wire: Wire, push: PushEdge, loop: InsideLoop }
+
+/** The arrows shown inside loops, with their shapes worked out from the boxes. */
+function insideArrows(nodes: readonly ProjectNode[]) {
+  const boxes = new Map(
+    nodes.map((node) => {
+      const loop = node.type === 'agent-loop'
+      const size = loop ? loopSize(nodes, node.id) : { width: NODE_WIDTH, height: NODE_HEIGHT }
+      return [node.id, { id: node.id, x: node.x, y: node.y, loop, ...size }]
+    }),
+  )
+  return loopArrows(nodes).map((arrow) => {
+    const inside = nodes.filter((node) => node.loop === arrow.loop).map((n) => boxes.get(n.id)!)
+    const shape = arrowShape(arrow.kind, boxes.get(arrow.from)!, boxes.get(arrow.to)!, inside)
+    return { ...arrow, ...shape }
+  })
+}
 
 const isComponentType = (value: string): value is ComponentType =>
   (componentTypes as readonly string[]).includes(value)
@@ -175,7 +197,10 @@ export function Canvas() {
   const selectedEdges = useDesignStore((state) => state.selectedEdges)
   const notice = useDesignStore((state) => state.notice)
   const tick = useLoadTick()
+  const traced = useTraced()
+  const tracing = traced !== null
   const loadRun = useLoadStore((state) => state.live?.input ?? state.latest)
+  const playing = useLoadStore((state) => state.playing)
   const { screenToFlowPosition, fitView } = useReactFlow()
 
   // The load panel is tall, so bring the whole design back into view to show
@@ -183,6 +208,12 @@ export function Canvas() {
   useEffect(() => {
     if (loadRun) void fitView(FIT)
   }, [loadRun, fitView])
+  // Likewise to follow a request, once the panel beside it has taken its height.
+  useEffect(() => {
+    if (!tracing) return
+    const timer = setTimeout(() => void fitView(FIT), 100)
+    return () => clearTimeout(timer)
+  }, [tracing, fitView])
   // The library measures components and needs the sizes handed back to it.
   const [sizes, setSizes] = useState<Record<string, Size>>({})
 
@@ -221,6 +252,7 @@ export function Canvas() {
           ...(inside && { badge: inside.badge }),
           ...(inside && rulesOf(node).length > 0 && { rules: rulesOf(node).join(' · ') }),
           ...(loop && loopData(node, project.nodes)),
+          ...(traced?.box === node.id && { traced: { note: traced.note, peek: traced.peek } }),
         },
         ...size,
         measured: sizes[node.id],
@@ -229,14 +261,50 @@ export function Canvas() {
         ariaLabel: `${displayName(node)}, id ${node.id}${when}`,
       }
     })
-  }, [project, selectedNodes, sizes, tick])
+  }, [project, selectedNodes, sizes, tick, traced])
 
   const edges = useMemo<Edge[]>(() => {
     // A loop's steps are inside it, which says what an arrow would.
     const loops = new Set(
       project.nodes.flatMap((node) => (node.type === 'agent-loop' ? [node.id] : [])),
     )
-    return project.edges
+    const marker = { type: MarkerType.ArrowClosed, width: 20, height: 20, color: 'var(--muted)' }
+    /** What is crossing an arrow at the move being shown. */
+    const crossing = (id: string) => traced?.tokens.get(id)
+    /**
+     * Dashes move where requests are going while a load run plays. A finished or
+     * paused one stays still, or it would look as if it were still running.
+     */
+    const flowing = (to: string) => playing && (tick?.nodes[to]?.arrivals ?? 0) > 0
+    /** The head of an arrow being crossed is lit with its line. */
+    const head = (id: string, plain = marker) =>
+      crossing(id) ? { ...plain, color: 'var(--flow)' } : plain
+    const inside: Edge[] = insideArrows(project.nodes).map((arrow) => ({
+      id: arrow.id,
+      type: 'loop',
+      source: arrow.from,
+      target: arrow.to,
+      // A picture of the loop's numbers: it can't be picked or taken away.
+      selectable: false,
+      deletable: false,
+      focusable: false,
+      className: 'inside-loop',
+      // The way back, and round again, are dashed.
+      ...((arrow.kind === 'out' || arrow.kind === 'again') && {
+        style: { strokeDasharray: '5 4' },
+      }),
+      animated: flowing(arrow.kind === 'out' ? arrow.from : arrow.to),
+      markerEnd: head(arrow.id, { ...marker, width: 16, height: 16 }),
+      data: {
+        path: arrow.path,
+        side: arrow.side,
+        ...(arrow.kind === 'again' &&
+          arrow.label && { label: { ...arrow.label, text: 'no' } }),
+        token: crossing(arrow.id),
+      },
+      ariaLabel: `${arrow.from} leads to ${arrow.to} in ${arrow.loop}`,
+    }))
+    const connections: Edge[] = project.edges
       .filter((edge) => !loops.has(edge.from))
       .map((edge) => ({
         id: edgeId(edge),
@@ -244,13 +312,17 @@ export function Canvas() {
         target: edge.to,
         selected: selectedEdges.includes(edgeId(edge)),
         // A server sending to users goes round underneath, dashed.
+        ...(crossing(edgeId(edge)) && {
+          type: 'wire',
+          data: { token: crossing(edgeId(edge)) },
+        }),
         ...(isPush(project, edge) && { type: 'push', style: { strokeDasharray: '6 4' } }),
-        // Moving dashes where traffic is flowing.
-        animated: (tick?.nodes[edge.to]?.arrivals ?? 0) > 0,
-        markerEnd: { type: MarkerType.ArrowClosed, width: 20, height: 20, color: 'var(--muted)' },
+        animated: flowing(edge.to),
+        markerEnd: head(edgeId(edge)),
         ariaLabel: `${edge.from} calls ${edge.to}`,
       }))
-  }, [project, selectedEdges, tick])
+    return [...connections, ...inside]
+  }, [project, selectedEdges, tick, playing, traced])
 
   // Removals are ignored here: onDelete reports them all at once, as one undo step.
   const onNodesChange = useCallback((changes: NodeChangeset<CanvasNode>) => {
@@ -346,7 +418,10 @@ export function Canvas() {
         onDelete={(removed) =>
           useDesignStore.getState().remove(
             removed.nodes.map((node) => node.id),
-            removed.edges.map((edge) => ({ from: edge.source, to: edge.target })),
+            // Arrows inside a loop only picture it, and are not connections.
+            removed.edges
+              .filter((edge) => edge.type !== 'loop')
+              .map((edge) => ({ from: edge.source, to: edge.target })),
           )
         }
         onDragOver={onDragOver}

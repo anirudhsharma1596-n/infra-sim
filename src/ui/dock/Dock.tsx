@@ -7,6 +7,7 @@ import {
   IconGauge,
   IconMessageCircle,
   IconPlayerPlayFilled,
+  IconRoute,
 } from '@tabler/icons-react'
 import { useRef } from 'react'
 import { useDesignStore } from '../../store/designStore.ts'
@@ -21,6 +22,7 @@ import { CoachPanel } from './CoachPanel.tsx'
 import { CodePanel } from './CodePanel.tsx'
 import { LoadPanel } from './LoadPanel.tsx'
 import { TestPanel } from './TestPanel.tsx'
+import { TracePanel } from './TracePanel.tsx'
 
 /** On the blank canvas the tests are the requests the learner writes. */
 const tabsFor = (scenarioId: string) => [
@@ -34,6 +36,7 @@ const tabsFor = (scenarioId: string) => [
     label: scenarioId === 'blank' ? 'Requests' : 'Tests',
     Icon: IconChecklist,
   },
+  { id: 'trace' as const, label: 'Trace', Icon: IconRoute },
   { id: 'load' as const, label: 'Load', Icon: IconGauge },
   { id: 'coach' as const, label: 'Coach', Icon: IconBulb },
 ]
@@ -53,7 +56,8 @@ export function Dock() {
   const section = useRef<HTMLElement>(null)
   const height = useLayoutStore((state) => state.dockHeight)
   // Charts, chats and findings need more room than code, until a height is chosen.
-  const usual = tab === 'code' || tab === 'tests' ? 'h-[45%]' : 'h-[60%]'
+  // A trace is played on the canvas, so it leaves that in view.
+  const usual = tab === 'code' || tab === 'tests' || tab === 'trace' ? 'h-[45%]' : 'h-[60%]'
 
   return (
     <section
@@ -120,6 +124,7 @@ export function Dock() {
           {tab === 'chat' && <ChatPanel />}
           {tab === 'code' && <CodePanel />}
           {tab === 'tests' && <TestPanel />}
+          {tab === 'trace' && <TracePanel />}
           {tab === 'load' && <LoadPanel />}
           {tab === 'coach' && <CoachPanel />}
         </div>

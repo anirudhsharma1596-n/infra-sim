@@ -4,10 +4,11 @@ import { Handle, Position, type NodeProps } from '@xyflow/react'
 import { memo } from 'react'
 import { ComponentIcon } from '../ComponentIcon.tsx'
 import { loadLevel } from '../loadLevel.ts'
-import { Badge, type CanvasNode } from './ComponentNode.tsx'
+import { Badge, TraceNote, type CanvasNode } from './ComponentNode.tsx'
+import { LoopResize } from './LoopResize.tsx'
 
 export const LoopNode = memo(function LoopNode({ id, data, selected }: NodeProps<CanvasNode>) {
-  const { title, load, tag, badge, steps, how, problem } = data
+  const { title, load, tag, badge, steps, how, problem, need, traced } = data
   const level = load && loadLevel(load, 'agent-loop')
   const border = selected ? 'border-ink' : 'border-muted border-dashed'
 
@@ -15,9 +16,17 @@ export const LoopNode = memo(function LoopNode({ id, data, selected }: NodeProps
     <div
       className={`relative h-full rounded-xl border-2 bg-surface/50 text-ink ${level?.border ?? border} ${
         level && selected ? 'ring-1 ring-ink' : ''
-      }`}
+      } ${traced ? 'ring-4 ring-flow' : ''}`}
     >
       <Handle type="target" position={Position.Left} />
+      {/* For the arrows shown inside it. None can be drawn from a loop. */}
+      <Handle
+        type="source"
+        position={Position.Left}
+        isConnectable={false}
+        className="pointer-events-none! opacity-0!"
+      />
+      <TraceNote note={traced?.note} peek={traced?.peek} />
       {tag && (
         <span className="absolute -top-2 left-2 rounded border border-line bg-surface px-1 text-[10px] whitespace-nowrap text-muted">
           {tag}
@@ -58,6 +67,7 @@ export const LoopNode = memo(function LoopNode({ id, data, selected }: NodeProps
           {level.label}
         </span>
       )}
+      {need && <LoopResize id={id} title={title} min={need} />}
     </div>
   )
 })

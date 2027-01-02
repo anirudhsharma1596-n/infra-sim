@@ -50,7 +50,9 @@ test('the reference solution meets every target, shown on charts and canvas', as
   for (const id of ['users', 'lb', 'app', 'cache', 'db', 'ai', 'storage', 'vpc']) {
     await expect(node(page, id)).toBeInViewport({ ratio: 0.99 })
   }
-  await expect(page.locator('.react-flow__edge.animated')).toHaveCount(8)
+  // Nothing is playing, so no line moves.
+  const moving = page.locator('.react-flow__edge.animated')
+  await expect(moving).toHaveCount(0)
 
   await node(page, 'db').click()
   await expect(page.getByRole('complementary')).toContainText('50% busy')
@@ -64,7 +66,9 @@ test('the reference solution meets every target, shown on charts and canvas', as
   await expect(page.getByText('Canvas shows second 10')).toBeVisible()
   await page.getByRole('button', { name: 'Play' }).click()
   await expect.poll(async () => Number(await slider.inputValue())).toBeGreaterThan(12)
+  await expect(moving).toHaveCount(8)
   await page.getByRole('button', { name: 'Pause' }).click()
+  await expect(moving).toHaveCount(0)
 })
 
 test('more traffic overloads the app server, and two runs can be compared', async ({ page }) => {

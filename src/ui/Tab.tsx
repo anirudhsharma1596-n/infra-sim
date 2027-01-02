@@ -6,6 +6,7 @@ const tones = {
   chat: ['text-tab-chat', 'border-tab-chat bg-tab-chat/12 text-tab-chat'],
   code: ['text-tab-code', 'border-tab-code bg-tab-code/12 text-tab-code'],
   tests: ['text-tab-tests', 'border-tab-tests bg-tab-tests/12 text-tab-tests'],
+  trace: ['text-tab-trace', 'border-tab-trace bg-tab-trace/12 text-tab-trace'],
   load: ['text-tab-load', 'border-tab-load bg-tab-load/12 text-tab-load'],
   coach: ['text-tab-coach', 'border-tab-coach bg-tab-coach/12 text-tab-coach'],
   goals: ['text-gold-ink', 'border-gold-ink bg-gold-ink/12 text-gold-ink'],
