@@ -23,7 +23,7 @@ test('the app starts with everything there is to work on', async ({ page }) => {
   for (const group of ['System design', 'AI', 'Distributed systems', 'DSA']) {
     await expect(page.getByRole('region', { name: group })).toBeVisible()
   }
-  await expect(page.getByRole('main').getByRole('link')).toHaveCount(21)
+  await expect(page.getByRole('main').getByRole('link')).toHaveCount(22)
   // Only the six challenges give stars.
   await expect(card(page, 'URL shortener')).toContainText('0 of 3 stars')
   await expect(card(page, 'Blank canvas')).not.toContainText('stars')

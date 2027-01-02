@@ -27,8 +27,8 @@ sees the effect on correctness, latency, errors, availability and cost. The spec
 
 - `tsc` is TypeScript 7. The `typescript` package is aliased to the TypeScript 6 API because
   typescript-eslint does not support 7 yet. Drop the alias once it does.
-- `tsconfig.engine.json` checks `src/engine` with no DOM types; ESLint blocks UI imports,
-  `Math.random` and `Date.now` there.
+- `tsconfig.engine.json` checks `src/engine` and `src/dsa/engine` with no DOM types; ESLint blocks
+  UI imports, `Math.random` and `Date.now` there.
 
 ## Decisions (agreed 2026-12-31)
 
@@ -134,8 +134,109 @@ AI models are simulated with scripted answers: no API key, no cost, the same res
      **Done 2027-01-02.**
   4. WebSocket (API Gateway) and "Live chat" (open connections, server push). **Done
      2027-01-02.** That finishes the list: nothing further is agreed.
+- A DSA canvas, from `dsa.md` and the prototype in `references/`, planned with the user on
+  2027-01-02 in four steps, built only when asked:
+  1. The canvas: data blocks, Input and Output, played back move by move. **Done 2027-01-02.**
+  2. A "uses" wire (so Code can call `map.get`) and test cases with pass or fail. **Done
+     2027-01-02.**
+  3. Save an algorithm as a component and use it on the infra canvas, inside the app server.
+     **Done 2027-01-02.**
+  4. A cost chart (steps against items), used in load runs. **Done 2027-01-02.** That finishes
+     the plan: nothing further is agreed.
 - Code can be written in JavaScript or Python, everywhere code is written (2027-01-01). Java and
   Go were asked about and left out: Java would need a paid licence or a server.
+
+## How the DSA canvas works
+
+- Its own code is in `src/dsa` (engine, store, ui), with tests in `tests/dsa` and
+  `tests/e2e/dsa.spec.ts`. The address is `#/dsa`. It shares the sandbox, code editor, theme and
+  storage (the `dsa` table) and is apart from the design canvases, apart from what is saved as a
+  component. JavaScript only.
+- `src/dsa/engine` is pure TypeScript and never evaluates code itself. The sandbox worker runs
+  `runDsa` and hands back every move, which `store/playStore.ts` plays. A change to code, values or
+  wires clears the playback; moving a box does not.
+- Data starts only at Input and ends at Output. A move is one value along one wire. When nothing is
+  travelling, Input sends its next value; when it has none left, arrays, queues and stacks release
+  theirs; then trees send theirs in order and Code blocks run "At the end".
+- A block's code gets `i` and the block's helper (`queue.push`, `map.set`, `bst.insert` ...).
+  `return` sends a value on (a list sends each); returning nothing stops it there. A name assigned
+  without being declared is kept between values and shown on the box. The code is read with acorn,
+  so words in comments and strings are never taken for variables.
+- A stack also has `top`, `peek()` and `isEmpty()`, and a queue `front`, `peek()` and `isEmpty()`.
+  A name that doesn't exist, such as `stack.size`, is `undefined` with no error, as in JavaScript.
+- A run stops after 300 moves. Endless loops inside one block are stopped by the sandbox's time limit.
+- A box's position is the middle of its top, so trees and graphs grow down and to both sides. Other
+  boxes don't move out of the way: a very tall tree can cover the one below.
+- A dashed "uses" wire (`Wire.uses`) goes from a Code block to a data block, from the Code block's
+  side dot or a tick in its panel. No values travel on it. The code calls the block by its id
+  (`map`, `stack2`), with the same functions that block's own code has.
+- A move records what the running code did to each block it uses (`step.used`), shown on the
+  dashed wire. Reads (`get`, `has`, `top`, `front`, `peek()`, `neighbors`) are noted only for
+  used blocks.
+- Test cases (`DsaDesign.tests`) are values for the first Input and what should reach the first
+  Output, in order. `engine/check.ts` runs each on a fresh canvas; a test that errors or doesn't
+  stop fails. Every example's tests are checked by a unit test. Results are cleared by any change
+  to code, values, wires or tests.
+- Not built: Python, export and import, and phone screens. A test can't change a Code block's
+  starting values or feed a second Input.
+
+## How DSA components work
+
+- The DSA canvas's "Save" tab saves it under a name (it needs an Input and an Output) in the
+  `components` table (`dsa/store/componentStore.ts`). The same name replaces it. Infra canvases
+  list them under "DSA components", in the AI menu's colour.
+- The box is `algorithm` (id `algo`). It holds a copy of its own (`ProjectNode.algorithm`), so a
+  project file works elsewhere. When a saved one of the same name differs, the box offers "Use
+  the new version", which is an undo step. Only boxes that run your code can call it.
+- `send('algo', [2, 7, 11])` puts the list (or one number or word) into the first Input in place
+  of its own values and answers 200 with what reached the first Output. Up to 1,000 values and
+  10,000 moves. A mistake in a block answers 500 and names the block and line. Starting values,
+  such as `target = 9`, are as saved.
+- It is code inside the server that calls (`engine/logic/algorithm.ts`): no price of its own,
+  no AWS promise, and no network rules. Each call starts empty, unless "Keeps its data between
+  calls" is on: then each server has its own, lost on a restart. Load runs count its time (see
+  "How the cost of an algorithm works").
+- Its blocks are JavaScript, also when the design's code is Python.
+- An algorithm from a file needs a yes before it runs, like code. The Code tab shows it, to
+  read only. Undo keeps that mark with the algorithm it belongs to.
+- Not built: running it as a service of its own (shared data, costs money), export and import of
+  saved components, and renaming (a new name saves a second one).
+
+## How the cost of an algorithm works
+
+- A step is a value moving along a wire, something done to a block (a tree insert adds the nodes
+  passed, `neighbors` the neighbours), a turn of a loop, a call of a function written in the
+  code, or an item walked past by `includes`, `indexOf`, `join`, `slice`, `sort`, spread and the
+  like. The code is rewritten to count (`counting` in `dsa/engine/source.ts`), only when
+  measuring. Nothing is timed, so it comes out the same every time.
+- `dsa/engine/cost.ts` measures 10 to 1,000 made-up values (seeded; Input's own words where it
+  holds words), stops at 2,000,000 steps, and says how it grows in a sentence. The DSA canvas's
+  "Cost" tab runs it in the sandbox and charts it.
+- For load runs the profile measures each algorithm once, on the box's "Items in each call, in
+  the load test" (1,000 by default, fixed for stars), and notes it on the visit that runs it
+  (`Visit.work`). What the code really sends doesn't matter there, only that the call worked.
+- A step costs about 1 µs (`stepMs`, an estimate). It is all computing, so a place on an app
+  server is held for the longer of the request's own time and the work × requests at once per
+  vCPU (`load/work.ts`). That feeds queueing, Auto Scaling and the monthly bill. Lambda pays for
+  the longer run, and a gateway or CDN only gets slower.
+- The Load tab says what each call costs the box that runs it.
+- The Cost tab also shows space: the most values held at once in data blocks and kept variables,
+  with everything in their lists, maps and sets. Not counted: Input, Output, lists made and
+  thrown away within one run of the code, and recursion depth.
+- A drawn tree holds 500 values; one only being measured or called holds 1,000, as a call does.
+- Not modelled: memory in load runs, Python or a faster language, and a cost that changes
+  with "Keeps its data between calls" as the data grows.
+
+## How the Big O hovers work
+
+- The textbook time and space of each block and operation, with why and what is counted, are
+  written in `dsa/engine/complexity.ts`. A test runs each operation and checks that the steps
+  counted agree, so change both together.
+- They show from the menu of blocks and the "Big O" tag on a box (`dsa/ui/CostHint.tsx`), and by
+  pointing at a word in a block's code (`costAt`, which reads tokens, so strings and comments
+  say nothing).
+- They describe each part, not the learner's whole code: that is what the Cost tab measures, on
+  made-up values, so it shows the usual case and not the worst.
 
 ## How Python works
 

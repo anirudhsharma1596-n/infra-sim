@@ -40,6 +40,8 @@ function paymentOptions(node: ProjectNode): NodeOptions | undefined {
 function optionsOf(node: ProjectNode): NodeOptions | undefined {
   const { type } = node
   if (type === 'payment') return paymentOptions(node)
+  if (type === 'algorithm')
+    return valuesOf(type, node.params.aws).keeps ? { keeps: true } : undefined
   if (type !== 'ai-model' && type !== 'embedding-model' && type !== 'stream') return undefined
   const values = valuesOf(type, node.params.aws)
   if (type === 'stream') return { partitions: values.partitions as number }
@@ -59,6 +61,7 @@ export function designOf(project: Project, scenario: Scenario): LogicJob['design
         type: node.type,
         code: codeFor(node, scenario, project),
         ...(options && { options }),
+        ...(node.algorithm && { algorithm: node.algorithm }),
       }
     }),
     edges: project.edges,

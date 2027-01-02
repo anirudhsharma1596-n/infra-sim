@@ -30,7 +30,7 @@ import {
   transfer,
 } from './facts/aws.ts'
 import * as engines from './facts/engines.ts'
-import { serviceMs } from './facts/latency.ts'
+import { serviceMs, stepMs, } from './facts/latency.ts'
 import { near, official, type Fact } from './facts/types.ts'
 import { valuesOf, type Values } from './settings.ts'
 import type { ComponentType } from './types.ts'
@@ -298,6 +298,12 @@ const none: Setup = { model: null, charges: [], promise: null, numbers: [] }
 const builders: Record<ProjectNode['type'], Builder> = {
   users: () => none,
 
+  // Code inside the server that calls: nothing of its own to run or to pay for.
+  algorithm: () => ({
+    ...none,
+    numbers: [numbered('Time for one step of your code', stepMs, (ms) => `${ms * 1000} µs`)],
+  }),
+
   websocket: (values) => ({
     // A managed service: past its quota it turns messages away.
     model: {
@@ -493,6 +499,7 @@ const builders: Record<ProjectNode['type'], Builder> = {
         kind: 'pool',
         instances,
         servers: instances * perInstance,
+        vcpus: type.vcpu.value,
         serviceMs: serviceMs['app-server'].value,
         spread: 0.5,
         queueMax: assumed.appQueue.value,

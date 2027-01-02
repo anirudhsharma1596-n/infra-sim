@@ -6,6 +6,7 @@ import { components } from '../../catalog/index.ts'
 import { isDatabase, sideOf, type ComponentType } from '../../catalog/types.ts'
 import { route } from '../network.ts'
 import { createRng, type Rng } from '../rng.ts'
+import { createAlgorithm } from './algorithm.ts'
 import { createBuiltIn, tokensOf, type BuiltIn } from './builtins.ts'
 import { describeError, plain, SimError } from './errors.ts'
 import { chargeOf, createProvider, orderOf, type Happens, type Provider } from './payment.ts'
@@ -83,6 +84,8 @@ const held = (firstOffset = 0, chance?: Rng): Held => ({
 function createWorld(job: World, lens: { control?: Control } = {}, kept = held()) {
   const handles = new Map<string, Handle>()
   const memories = new Map<string, Map<string, unknown>>()
+  /** DSA components that keep their data, by the server calling and the box. */
+  const algorithms = new Map<string, ReturnType<typeof createAlgorithm>>()
   const { stores, streams, open, providers, chance } = kept
 
   const streamFor = (node: Node) => {
@@ -149,6 +152,15 @@ function createWorld(job: World, lens: { control?: Control } = {}, kept = held()
     forget(id: string) {
       handles.delete(id)
       memories.delete(id)
+      for (const key of algorithms.keys()) if (key.startsWith(`${id}|`)) algorithms.delete(key)
+    },
+    /** A DSA component as one server has it. It starts empty unless it keeps its data. */
+    algorithmFor(caller: Node, node: Node, make: () => ReturnType<typeof createAlgorithm>) {
+      if (!node.options?.keeps) return make()
+      const key = `${caller.id}|${node.id}`
+      let algorithm = algorithms.get(key)
+      if (!algorithm) algorithms.set(key, (algorithm = make()))
+      return algorithm
     },
     storeFor(node: Node) {
       let store = stores.get(node.id)
@@ -336,6 +348,28 @@ function startRequest(
     }
   }
 
+  /** Runs a DSA component inside the server that calls it. */
+  function runAlgorithm(caller: Node, node: Node, message: unknown): SimResponse {
+    running = node.id
+    const enter = () => host.onEnter?.(index, node.id)
+    // Block ids are only unique within the component, so they go under its own.
+    const named = (block: string) => `${node.id}-${block}`
+    const call = world.algorithmFor(caller, node, () =>
+      createAlgorithm(node.algorithm ?? { blocks: [], wires: [] }, {
+        load: (block, source) => {
+          if (!host.loadBlock) throw new SimError('A DSA component can’t run here.')
+          return host.loadBlock(named(block), source)
+        },
+        lineOf: (thrown, block) => host.lineOf(thrown, named(block)),
+        onEnter: enter,
+      }),
+    )
+    enter()
+    const { response, problem } = call(message)
+    if (problem) error ??= { component: node.id, line: null, message: problem }
+    return response
+  }
+
   /** A WebSocket passes on what a user sends, and keeps track of who is connected. */
   async function receive(node: Node, request: unknown, record: Call): Promise<SimResponse> {
     const { path, connection } = (request ?? {}) as Record<string, unknown>
@@ -410,13 +444,16 @@ function startRequest(
     }
     const asked = isDatabase(target.type) ? record.key : undefined
     const breaker = target.type === 'circuit-breaker'
+    // A breaker and a DSA component are code inside the server that calls them.
+    const inside = breaker || target.type === 'algorithm'
     // A breaker is open or it isn't, for all that one request asks of it.
     const once = out || breaker
-    if (!record.blocked && control?.rejects(target.id, side, asked, once)) record.rejected = true
+    const turned = target.type !== 'algorithm' && control?.rejects(target.id, side, asked, once)
+    if (!record.blocked && turned) record.rejected = true
     noteRepeat(parent, record, copy)
 
-    // A call to a breaker never leaves the server.
-    const wireMs = breaker ? 0 : hopMs.value
+    // A call to either never leaves the server.
+    const wireMs = inside ? 0 : hopMs.value
     await clock.sleep(wireMs)
     await clock.sleep(serviceMs[target.type].value)
     const { runtime } = components[target.type]
@@ -437,6 +474,8 @@ function startRequest(
       if (asked) record.charge = chargeOf(asked, 'failed')
     } else if (runtime === 'user-code') {
       response = await runCode(target, copy, record)
+    } else if (target.type === 'algorithm') {
+      response = runAlgorithm(from, target, copy)
     } else if (out) {
       response = push(world.connectionsOf(target.id), copy, pushed)
     } else if (target.type === 'websocket') {

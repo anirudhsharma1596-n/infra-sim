@@ -31,6 +31,8 @@ interface Props {
   max?: number
   /** Where to label the value axis, if not left to the library. */
   marks?: number[]
+  /** The same for the axis along the bottom. */
+  xMarks?: number[]
   limit?: { value: number; label: string }
 }
 
@@ -47,6 +49,7 @@ export function TimeChart({
   height = 160,
   max,
   marks,
+  xMarks,
   limit,
 }: Props) {
   return (
@@ -60,6 +63,7 @@ export function TimeChart({
             type="number"
             domain={['dataMin', 'dataMax']}
             allowDecimals={false}
+            ticks={xMarks}
             tick={tick}
             stroke="var(--grid)"
           />

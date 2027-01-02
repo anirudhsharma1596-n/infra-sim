@@ -36,6 +36,7 @@ export const fixedSettings: Partial<Record<ComponentType, string[]>> = {
   cassandra: ['storedGb'],
   'object-storage': ['storedGb'],
   'vector-db': ['vectors'],
+  algorithm: ['items'],
 }
 
 /** The design as it is judged: the challenge's traffic, and nothing broken. */

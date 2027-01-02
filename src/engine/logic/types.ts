@@ -1,4 +1,6 @@
 import type { ComponentType } from '../../catalog/types.ts'
+import type { DsaHost } from '../../dsa/engine/run.ts'
+import type { DsaDesign } from '../../dsa/engine/types.ts'
 import type { ScenarioLoad, Side } from '../load/types.ts'
 import type { NetworkRules } from '../network.ts'
 import type { Project, ProjectEdge } from '../project.ts'
@@ -201,6 +203,8 @@ export interface NodeOptions {
   dimensions?: number
   /** How many partitions a stream has. */
   partitions?: number
+  /** A DSA component keeps its data between calls. */
+  keeps?: boolean
   /** How often a payment provider fails, declines a card or loses an answer, 0–1. */
   failShare?: number
   declineShare?: number
@@ -214,7 +218,14 @@ export interface LogicJob {
   language?: 'python'
   seed: number
   design: {
-    nodes: { id: string; type: ComponentType; code: string; options?: NodeOptions }[]
+    nodes: {
+      id: string
+      type: ComponentType
+      code: string
+      options?: NodeOptions
+      /** What a DSA component runs. */
+      algorithm?: DsaDesign
+    }[]
     edges: ProjectEdge[]
     network?: NetworkRules
   }
@@ -228,6 +239,8 @@ export interface LogicHost {
   nextTurn: () => Promise<void>
   /** Turns a component's code into its handle function, or throws. */
   load: (id: string, code: string) => Handle
+  /** Evaluates a block of a DSA component, which is always JavaScript. */
+  loadBlock?: DsaHost['load']
   /** The line of a component's code that an error came from. */
   lineOf: (error: unknown, id: string) => number | null
   /** Told before a component's code runs, so a hung run can name it. */

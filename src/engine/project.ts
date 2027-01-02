@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { componentTypes } from '../catalog/types.ts'
+import { componentSchema } from '../dsa/engine/schema.ts'
 import { connectionProblem } from './design.ts'
 
 const paramsSchema = z.record(z.string(), z.unknown())
@@ -22,6 +23,8 @@ const nodeSchema = z.object({
   python: z.string().max(100_000).optional(),
   /** The code came from a file and hasn't been approved to run. */
   unreviewed: z.boolean().optional(),
+  /** A DSA component: a copy of what was saved on the DSA canvas. */
+  algorithm: componentSchema.optional(),
 })
 
 export const MAX_RPS = 1_000_000
@@ -120,6 +123,9 @@ export function parseProject(input: unknown): ParseResult {
   for (const node of project.nodes) {
     if (ids.has(node.id)) return refuse(`Two components share the id "${node.id}".`)
     ids.add(node.id)
+    if (node.type === 'algorithm' && !node.algorithm) {
+      return refuse(`The DSA component "${node.id}" has no algorithm in it.`)
+    }
   }
   if (project.nodes.filter((node) => node.type === 'users').length !== 1) {
     return refuse('A project needs exactly one Users component.')

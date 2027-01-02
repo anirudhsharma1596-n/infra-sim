@@ -1,6 +1,7 @@
 // Starts a sealed iframe, runs a job in a worker inside it, and throws the whole
 // thing away afterwards.
 import runner from 'virtual:sandbox-runner'
+import type { DsaJob, DsaResult } from '../dsa/engine/types.ts'
 import type { LabId } from '../engine/labs/index.ts'
 import type { LabJob, LabResult } from '../engine/labs/types.ts'
 import type { PolicyResult, ProfileJob, RequestProfile } from '../engine/load/types.ts'
@@ -42,11 +43,12 @@ export type SandboxResult =
   | { kind: 'done'; runs: RequestRun[] }
   | { kind: 'profiled'; profiles: RequestProfile[]; policies?: PolicyResult }
   | { kind: 'labbed'; result: LabResult }
+  | { kind: 'dsa'; result: DsaResult }
   /** Code ran too long. test and component say where it was, if it got that far. */
   | { kind: 'timeout'; test?: number; component?: string }
   | { kind: 'crashed'; message: string }
 
-type Job = LogicJob | ProfileJob | LabJob<LabId>
+type Job = LogicJob | ProfileJob | LabJob<LabId> | DsaJob
 
 export async function runInSandbox(job: Job): Promise<SandboxResult> {
   if (job.language !== 'python') return run(job)
@@ -115,6 +117,10 @@ function run(job: Job & { python?: PythonFiles }): Promise<SandboxResult> {
         finish({ kind: 'done', runs: message.runs })
       } else if (message.type === 'profiled') {
         finish({ kind: 'profiled', profiles: message.profiles, policies: message.policies })
+      } else if (message.type === 'dsa') {
+        const { steps, error, stopped, tests, cost } = message
+        const result = { steps, error, stopped, ...(tests && { tests }), ...(cost && { cost }) }
+        finish({ kind: 'dsa', result })
       } else if (message.type === 'labbed') {
         finish({ kind: 'labbed', result: { answers: message.answers, error: message.error } })
       } else {

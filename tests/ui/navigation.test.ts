@@ -25,15 +25,20 @@ describe('the boxes beside the canvas', () => {
   })
 
   it('has the menus in the agreed order', () => {
-    expect(sections.map((section) => section.title)).toEqual(['Cloud', 'Databases', 'AI Infra'])
+    expect(sections.map((section) => section.title)).toEqual([
+      'Cloud',
+      'Databases',
+      'AI Infra',
+      'DSA components',
+    ])
   })
 })
 
 describe('the Problems page', () => {
-  it('lists every challenge and lab, once', () => {
+  it('lists every challenge and lab, and the DSA canvas, once', () => {
     const listed = catalogue.flatMap((group) => group.problems.map((problem) => problem.route))
 
-    expect([...listed].sort()).toEqual([...scenarioIds, ...labIds].sort())
+    expect([...listed].sort()).toEqual([...scenarioIds, ...labIds, 'dsa'].sort())
   })
 
   it('groups them in this order', () => {
@@ -58,6 +63,7 @@ describe('the address of a screen', () => {
     }
     expect(hrefOf('streaming')).toBe('#/streaming')
     expect(hrefOf('blank')).toBe('#/blank')
+    expect(parseRoute('#/dsa')).toBe('dsa')
   })
 
   it('opens the Problems page at the start, and for anything else', () => {

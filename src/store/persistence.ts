@@ -14,6 +14,16 @@ interface SavedLab {
   code: unknown
 }
 
+interface SavedDsa {
+  id: string
+  design: unknown
+}
+
+interface SavedComponent {
+  name: string
+  design: unknown
+}
+
 interface SavedProgress {
   id: string
   progress: unknown
@@ -23,10 +33,29 @@ const db = new Dexie('system-sim') as Dexie & {
   projects: EntityTable<SavedProject, 'id'>
   labs: EntityTable<SavedLab, 'id'>
   progress: EntityTable<SavedProgress, 'id'>
+  dsa: EntityTable<SavedDsa, 'id'>
+  components: EntityTable<SavedComponent, 'name'>
 }
 db.version(1).stores({ projects: 'id' })
 db.version(2).stores({ labs: 'id' })
 db.version(3).stores({ progress: 'id' })
+db.version(4).stores({ dsa: 'id' })
+db.version(5).stores({ components: 'name' })
+
+/** The canvases saved as components. Each still has to be checked. */
+export const readComponents = async (): Promise<unknown[]> =>
+  (await db.components.toArray()).map((saved) => saved.design)
+
+export const saveComponent = (name: string, design: unknown) => db.components.put({ name, design })
+
+export const deleteComponent = (name: string) => db.components.delete(name)
+
+/** A design of the DSA canvas, as saved. It still has to be checked. */
+export async function readDsa(id: string): Promise<unknown> {
+  return (await db.dsa.get(id))?.design
+}
+
+export const saveDsa = (id: string, design: unknown) => db.dsa.put({ id, design })
 
 /** The code last typed in a lab, if any. */
 export async function readLab(id: string): Promise<string | null> {

@@ -25,6 +25,7 @@ export const componentTypes = [
   'stream',
   'payment',
   'email-sms',
+  'algorithm',
   'virtual-network',
 ] as const
 

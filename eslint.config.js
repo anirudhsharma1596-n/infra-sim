@@ -18,7 +18,7 @@ export default defineConfig([
   },
   {
     // The engine is pure TypeScript: no UI imports, and repeatable for a given seed.
-    files: ['src/engine/**/*.ts'],
+    files: ['src/engine/**/*.ts', 'src/dsa/engine/**/*.ts'],
     rules: {
       'no-restricted-imports': [
         'error',

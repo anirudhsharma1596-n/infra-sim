@@ -1,10 +1,10 @@
 // Puts together what the two steps of a load run need.
 import { assumed } from '../../catalog/facts/aws.ts'
-import { crossZoneMs, hopMs, timeoutMs } from '../../catalog/facts/latency.ts'
+import { crossZoneMs, hopMs, stepMs, timeoutMs } from '../../catalog/facts/latency.ts'
 import { networkOf, setupOf } from '../../catalog/setup.ts'
 import { displayName } from '../design.ts'
 import { designOf, languageField } from '../logic/job.ts'
-import { hasOwnPolicy } from '../../catalog/settings.ts'
+import { hasOwnPolicy, valuesOf } from '../../catalog/settings.ts'
 import { pythonStarter as emptyPythonCache } from '../../labs/cache/python.ts'
 import { starter as emptyCache } from '../../labs/cache/starter.ts'
 import type { Scenario } from '../logic/types.ts'
@@ -24,9 +24,18 @@ function ownPolicies(project: Project) {
   })
 }
 
+/** How many values to measure each DSA component's steps with. */
+const measureOf = (project: Project) =>
+  Object.fromEntries(
+    project.nodes
+      .filter((node) => node.type === 'algorithm')
+      .map((node) => [node.id, valuesOf(node.type, node.params.aws ?? {}).items as number]),
+  )
+
 export function buildProfileJob(project: Project, scenario: Scenario): ProfileJob {
   const { data, load } = scenario
   const caches = ownPolicies(project)
+  const measure = measureOf(project)
   return {
     kind: 'profile',
     ...languageField(project),
@@ -46,6 +55,7 @@ export function buildProfileJob(project: Project, scenario: Scenario): ProfileJo
       database: { ...data.database, ...load.data.database },
       storage: { ...data.storage, ...load.data.storage },
     },
+    ...(Object.keys(measure).length > 0 && { measure }),
     ...(caches.length > 0 && {
       policies: { caches, audience: load.audience, mix: project.traffic.mix },
     }),
@@ -83,6 +93,7 @@ export function buildLoadInput(
     ...(load.countsTokens && { countsTokens: true }),
     ...(policies && { policies }),
     hopMs: hopMs.value,
+    stepMs: stepMs.value,
     timeoutMs: load.giveUpMs ?? timeoutMs.value,
     failures: project.failures,
     ...(network && {

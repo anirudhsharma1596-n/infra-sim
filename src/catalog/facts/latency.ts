@@ -10,6 +10,9 @@ export const serviceMs: Record<ComponentType, Fact> = {
   'load-balancer': guess(1),
   // Looking up one count and passing the request on.
   'rate-limiter': guess(1),
+  // Your algorithm, inside the server that calls. It has no time of its own:
+  // what it takes is counted by its steps, below.
+  algorithm: guess(0),
   // A check in memory, inside the server that calls.
   'circuit-breaker': guess(0),
   'virtual-network': guess(0),
@@ -44,6 +47,11 @@ export const serviceMs: Record<ComponentType, Fact> = {
   'email-sms': guess(500),
 }
 
+/** One step of a DSA component: a value moved, a look in a map, a turn of a loop. */
+export const stepMs = guess(
+  0.001,
+  'A real one takes anything from a few nanoseconds to a few microseconds',
+)
 /** Network time for a message to cross one arrow, in either direction. */
 export const hopMs = guess(1)
 /** Added when a call goes to another zone. */

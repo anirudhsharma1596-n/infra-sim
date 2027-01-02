@@ -16,6 +16,7 @@ import { limiterTypes } from '../../catalog/rateLimiter.ts'
 import { hasOwnPolicy, valuesOf } from '../../catalog/settings.ts'
 import { networkOf } from '../../catalog/setup.ts'
 import { componentTypes, type ComponentType } from '../../catalog/types.ts'
+import { useComponentStore } from '../../dsa/store/componentStore.ts'
 import { displayName, isPush, NODE_HEIGHT, NODE_WIDTH } from '../../engine/design.ts'
 import type { ProjectNode } from '../../engine/project.ts'
 import { edgeId, useDesignStore } from '../../store/designStore.ts'
@@ -74,6 +75,8 @@ function tagFor(node: ProjectNode, network: ReturnType<typeof networkOf>): strin
     parts = [values.partitions === 1 ? '1 partition' : `${values.partitions} partitions`]
   } else if (node.type === 'websocket') {
     parts = [`${Number(values.connections).toLocaleString('en-US')} connected`]
+  } else if (node.type === 'algorithm') {
+    parts = [values.keeps ? 'keeps its data' : null]
   }
   return parts.filter(Boolean).join(' · ') || undefined
 }
@@ -109,7 +112,8 @@ function showCodeFor(id: string) {
 /** A double click opens the code of a box that has some. */
 function openCodeOf(id: string) {
   const node = useDesignStore.getState().project.nodes.find((other) => other.id === id)
-  if (node && (components[node.type].runtime === 'user-code' || hasOwnPolicy(node))) {
+  const runtime = node && components[node.type].runtime
+  if (node && (runtime === 'user-code' || node.algorithm || hasOwnPolicy(node))) {
     useDockStore.getState().openCode(id)
   }
 }
@@ -140,6 +144,7 @@ export function Canvas() {
       position: { x: node.x, y: node.y },
       data: {
         componentType: node.type,
+        title: displayName(node),
         provider: project.provider,
         load: tick?.nodes[node.id],
         tag: project.provider === 'aws' ? tagFor(node, network) : undefined,
@@ -225,9 +230,16 @@ export function Canvas() {
   }
 
   const onDrop = (event: DragEvent) => {
-    const [type = '', kind] = event.dataTransfer.getData(DRAG_TYPE).split(':')
+    // What follows the first colon is a box's kind, or a component's name.
+    const [type = '', ...rest] = event.dataTransfer.getData(DRAG_TYPE).split(':')
+    const kind = rest.join(':')
     if (!isComponentType(type)) return
     event.preventDefault()
+    const algorithm =
+      type === 'algorithm'
+        ? useComponentStore.getState().saved.find((saved) => saved.name === kind)
+        : undefined
+    if (type === 'algorithm' && !algorithm) return
     const at = screenToFlowPosition({ x: event.clientX, y: event.clientY })
     const setting = typesOf[type]?.setting
     useDesignStore
@@ -236,6 +248,7 @@ export function Canvas() {
         type,
         { x: at.x - NODE_WIDTH / 2, y: at.y - NODE_HEIGHT / 2 },
         setting && kind ? { [setting]: kind } : undefined,
+        algorithm,
       )
   }
 

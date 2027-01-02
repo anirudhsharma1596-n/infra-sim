@@ -13,6 +13,7 @@ import {
   IconLogs,
   IconMail,
   IconPlugConnected,
+  IconPuzzle,
   IconRobot,
   IconServer,
   IconShieldLock,
@@ -27,7 +28,8 @@ import {
   type Icon,
 } from '@tabler/icons-react'
 import type { ComponentType } from '../catalog/types.ts'
-import { groupOf, type Group } from './nav/sections.ts'
+import { groupOf } from './nav/sections.ts'
+import { tones } from './tones.ts'
 
 const icons: Record<ComponentType, Icon> = {
   users: IconUsers,
@@ -45,6 +47,7 @@ const icons: Record<ComponentType, Icon> = {
   stream: IconLogs,
   websocket: IconPlugConnected,
   'email-sms': IconMail,
+  algorithm: IconPuzzle,
   'virtual-network': IconShieldLock,
   database: IconTable,
   postgres: IconDatabase,
@@ -55,13 +58,6 @@ const icons: Record<ComponentType, Icon> = {
   'embedding-model': IconVectorTriangle,
   'vector-db': IconDatabaseSearch,
   tool: IconTool,
-}
-
-const tones: Record<Group, string> = {
-  users: 'border-group-users bg-group-users/10 text-group-users',
-  cloud: 'border-group-cloud bg-group-cloud/10 text-group-cloud',
-  databases: 'border-group-databases bg-group-databases/10 text-group-databases',
-  ai: 'border-group-ai bg-group-ai/10 text-group-ai',
 }
 
 /** A component's picture, in its menu's colour. The name beside it says the same. */

@@ -1,7 +1,9 @@
 // Finds every path a request can take, by running it again and again and
 // choosing how things turn out: each cache lookup hits or misses, and each call
 // is answered or turned away. Runs in the sandbox, as it runs the learner's code.
+// It also counts the steps of each DSA component that the code calls.
 import { isDatabase, sideOf } from '../../catalog/types.ts'
+import { costOf } from '../../dsa/engine/cost.ts'
 import { chargesOf } from '../logic/payment.ts'
 import { runOne } from '../logic/run.ts'
 import type { Call, CodeError, Control, LogicHost, RequestRun } from '../logic/types.ts'
@@ -14,6 +16,7 @@ import type {
   Side,
   Variant,
   Visit,
+  Work,
 } from './types.ts'
 
 const MAX_PATHS = 128
@@ -95,18 +98,36 @@ async function explore(
   return { run, choices }
 }
 
+/** What one call to each DSA component takes, by its box. */
+type Measured = ReadonlyMap<string, Work>
+
+/**
+ * The DSA components run for a box while it makes these calls, directly or
+ * through a circuit breaker, which is part of the same server.
+ */
+const ran = (calls: Call[]): string[] =>
+  calls.flatMap((call) =>
+    call.type === 'circuit-breaker'
+      ? ran(call.calls)
+      : call.type === 'algorithm' && call.status === 200
+        ? [call.component]
+        : [],
+  )
+
 /**
  * Calls that overlap in time were made together. `twins` are the same calls made
  * for another video or user, which shows whether a key depends on who asks.
  * `again` is set below a call that was a second try.
  */
-function stages(calls: Call[], twins: Call[] = [], again = false): Visit[][] {
+function stages(calls: Call[], measured: Measured, twins: Call[] = [], again = false): Visit[][] {
   const twinOf = new Map(calls.map((call, i) => [call, twins[i]]))
   const result: Visit[][] = []
   let end = -Infinity
-  for (const call of [...calls].sort((a, b) => a.startMs - b.startMs)) {
+  // A DSA component is part of the server that calls it: no visit of its own.
+  const own = calls.filter((call) => call.type !== 'algorithm')
+  for (const call of own.sort((a, b) => a.startMs - b.startMs)) {
     if (call.startMs >= end) result.push([])
-    result.at(-1)!.push(toVisit(call, twinOf.get(call), again))
+    result.at(-1)!.push(toVisit(call, measured, twinOf.get(call), again))
     end = Math.max(end, call.endMs)
   }
   return result
@@ -120,7 +141,12 @@ const consumerFailed = (call: Call) => call.status < 200 || call.status >= 300
 /** Messages wait on these until a server takes them. */
 const holds = (type: Call['type']) => type === 'queue' || type === 'stream'
 
-const toVisit = (call: Call, twin?: Call, again = false): Visit => ({
+const toVisit = (call: Call, measured: Measured, twin?: Call, again = false): Visit => {
+  // A breaker's calls count for the server it is in.
+  const work =
+    call.type === 'circuit-breaker' ? [] : ran(call.calls).flatMap((id) => measured.get(id) ?? [])
+  return {
+  ...(work.length > 0 && { work }),
   component: call.component,
   side: sideOf(call.type, call.op),
   rejected: call.rejected ?? false,
@@ -128,11 +154,11 @@ const toVisit = (call: Call, twin?: Call, again = false): Visit => ({
       ? // Each consumer says whether it managed, as what it didn't stays queued.
         call.calls.map((child, i) => [
           {
-            ...toVisit(child, twin?.calls[i], again || call.repeat),
+            ...toVisit(child, measured, twin?.calls[i], again || call.repeat),
             ...(consumerFailed(child) && { failed: true }),
           },
         ])
-      : stages(call.calls, twin?.calls, again || call.repeat),
+      : stages(call.calls, measured, twin?.calls, again || call.repeat),
   ...((isDatabase(call.type) || call.type === 'stream') &&
     call.key !== undefined &&
     twin?.component === call.component &&
@@ -149,7 +175,28 @@ const toVisit = (call: Call, twin?: Call, again = false): Visit => ({
     ...(call.charge.again && { again: true }),
     ...(call.charge.key !== undefined && { keyed: true }),
   }),
-})
+  }
+}
+
+/** Counts the steps of each DSA component on as many values as its box says. */
+function measure(job: ProfileJob, host: LogicHost) {
+  const measured = new Map<string, Work>()
+  const problems: CodeError[] = []
+  const { loadBlock, lineOf } = host
+  for (const { id, algorithm } of job.design.nodes) {
+    const items = job.measure?.[id]
+    if (!algorithm || !items || !loadBlock) continue
+    host.onEnter?.(0, id)
+    const dsa = { load: loadBlock, lineOf }
+    const { steps, over, problem } = costOf(algorithm, dsa, items, job.seed)
+    measured.set(id, { component: id, items, steps: problem ? 0 : steps, ...(over && { over }) })
+    if (problem) {
+      const on = `On ${items.toLocaleString('en-US')} items it failed.`
+      problems.push({ component: id, message: `${on} ${problem}`, line: null })
+    }
+  }
+  return { measured, problems }
+}
 
 /** A redirect is an answer too, and so is passing on that a card was declined. */
 const succeeded = ({ response, trace }: RequestRun) =>
@@ -162,6 +209,7 @@ async function profileRequest(
   host: LogicHost,
   request: LoadRequest,
   index: number,
+  measured: Measured,
 ): Promise<RequestProfile> {
   const written: Written = new Map()
   const sockets = new Set(
@@ -211,7 +259,7 @@ async function profileRequest(
       (item) => item.kind === 'call' && item.once && item.flipped && sockets.has(item.component),
     )
     const ok = succeeded(run) && !unsent
-    variants.push({ decisions, root: toVisit(run.trace, second.run.trace), ok })
+    variants.push({ decisions, root: toVisit(run.trace, measured, second.run.trace), ok })
 
     // Mistakes met only because something went wrong outside the code are just failures.
     if (!choices.some((choice) => choice.kind !== 'lookup' && choice.flipped)) error ??= run.error
@@ -238,10 +286,21 @@ async function profileRequest(
   }
 }
 
+/** Whether any path runs this DSA component. */
+const runs = (visit: Visit, id: string): boolean =>
+  !!visit.work?.some((item) => item.component === id) ||
+  visit.stages.some((stage) => stage.some((child) => runs(child, id)))
+
 export async function runProfile(job: ProfileJob, host: LogicHost): Promise<RequestProfile[]> {
+  const { measured, problems } = measure(job, host)
   const profiles: RequestProfile[] = []
   for (const [index, request] of job.requests.entries()) {
-    profiles.push(await profileRequest(job, host, request, index))
+    const profile = await profileRequest(job, host, request, index, measured)
+    profile.error ??=
+      problems.find(({ component }) =>
+        profile.variants.some((variant) => runs(variant.root, component)),
+      ) ?? null
+    profiles.push(profile)
   }
   return profiles
 }

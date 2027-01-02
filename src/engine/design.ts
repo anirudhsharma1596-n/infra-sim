@@ -2,6 +2,7 @@
 // function returns a new project, or the same one when there is nothing to do.
 import { components } from '../catalog/index.ts'
 import type { ComponentType } from '../catalog/types.ts'
+import type { DsaComponent } from '../dsa/engine/types.ts'
 import type { Project, ProjectEdge, ProjectNode } from './project.ts'
 
 /** Size of a component on the canvas. */
@@ -13,8 +14,9 @@ export interface Point {
   y: number
 }
 
-/** "Database", or "Database 2" for the second one. */
-export function displayName(node: Pick<ProjectNode, 'id' | 'type'>): string {
+/** "Database", or "Database 2" for the second one. A DSA component goes by its own name. */
+export function displayName(node: Pick<ProjectNode, 'id' | 'type' | 'algorithm'>): string {
+  if (node.algorithm) return node.algorithm.name
   const { label, idPrefix } = components[node.type]
   const number = node.id.startsWith(idPrefix) ? node.id.slice(idPrefix.length) : ''
   return number ? `${label} ${number}` : label
@@ -35,14 +37,33 @@ export function addNode(
   at: Point,
   /** Settings it starts with, such as a rate limiter's type. */
   params: Record<string, unknown> = {},
+  /** What a DSA component runs. */
+  algorithm?: DsaComponent,
 ): { project: Project; id: string } {
   // There is only one virtual network.
   const existing = type === 'virtual-network' && project.nodes.find((node) => node.type === type)
   if (existing) return { project, id: existing.id }
 
   const id = nextId(project, type)
-  const node: ProjectNode = { id, type, x: at.x, y: at.y, params: { aws: params, azure: {} } }
+  const node: ProjectNode = {
+    id,
+    type,
+    x: at.x,
+    y: at.y,
+    params: { aws: params, azure: {} },
+    ...(algorithm && { algorithm }),
+  }
   return { project: { ...project, nodes: [...project.nodes, node] }, id }
+}
+
+/** Puts another copy of an algorithm in a DSA component's box. */
+export function setAlgorithm(project: Project, id: string, algorithm: DsaComponent): Project {
+  const node = project.nodes.find((other) => other.id === id)
+  if (!node?.algorithm) return project
+  const changed: ProjectNode = { ...node, algorithm }
+  // It is the learner's own, saved here.
+  delete changed.unreviewed
+  return { ...project, nodes: project.nodes.map((other) => (other === node ? changed : other)) }
 }
 
 /** Changes one setting. Settings are kept per provider; only AWS has them so far. */
@@ -96,6 +117,10 @@ export function connectionProblem(project: Project, from: string, to: string): s
   const sourceName = displayName(source)
   const targetName = displayName(target)
   const { calls } = components[source.type]
+  const runsCode = components[source.type].runtime === 'user-code'
+  if (target.type === 'algorithm' && !runsCode && (calls === 'any' || calls.length > 0)) {
+    return `Only code can call ${targetName}. Draw the arrow from an app server.`
+  }
   if (calls !== 'any' && calls.length === 0) {
     return `${sourceName} only answers requests. It doesn't call other components.`
   }

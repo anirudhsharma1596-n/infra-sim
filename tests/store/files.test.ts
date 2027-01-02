@@ -1,5 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
+import { example as dsaExample } from '../../src/dsa/engine/examples.ts'
+import { addNode } from '../../src/engine/design.ts'
 import { referenceProject as orders } from '../../src/scenarios/orders/solution.ts'
 import { referenceProject as payments } from '../../src/scenarios/payments/solution.ts'
 import { referenceProject as tickets } from '../../src/scenarios/tickets/solution.ts'
@@ -35,6 +37,16 @@ describe('readProjectFile', () => {
     if (!result.ok) throw new Error(result.reason)
     const marked = result.project.nodes.filter((node) => node.unreviewed).map((node) => node.id)
     expect(marked).toContain('cdn')
+  })
+
+  it('marks an imported DSA component, as its blocks are code too', async () => {
+    const component = { ...dsaExample('twosum'), name: 'Two sum' }
+    const { project } = addNode(referenceProject(), 'algorithm', { x: 0, y: 0 }, {}, component)
+
+    const result = await readProjectFile(file(project))
+
+    if (!result.ok) throw new Error(result.reason)
+    expect(result.project.nodes.find((node) => node.id === 'algo')!.unreviewed).toBe(true)
   })
 
   it.each([

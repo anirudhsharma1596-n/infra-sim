@@ -1,5 +1,9 @@
 // Runs inside the sandbox: a worker with no network and no access to the app.
 // vite.config bundles this file and everything it imports into one script.
+import { checkDsa } from '../dsa/engine/check.ts'
+import { costs } from '../dsa/engine/cost.ts'
+import { runDsa, type DsaHost } from '../dsa/engine/run.ts'
+import type { DsaJob } from '../dsa/engine/types.ts'
 import { labs, type LabId } from '../engine/labs/index.ts'
 import { runLab, type LabJob } from '../engine/labs/types.ts'
 import { tryPolicies } from '../engine/load/policy.ts'
@@ -9,7 +13,7 @@ import { VirtualClock } from '../engine/logic/clock.ts'
 import { runLogic } from '../engine/logic/run.ts'
 import type { LogicHost, LogicJob } from '../engine/logic/types.ts'
 import { createRng } from '../engine/rng.ts'
-import { lineOf, loadHandler, loadLab } from './compile.ts'
+import { lineOf, loadBlock, loadHandler, loadLab } from './compile.ts'
 import type { SandboxMessage } from './messages.ts'
 import { createPython, pythonName, type MicroPython } from './python.ts'
 import type { PythonFiles } from './pythonFiles.ts'
@@ -48,7 +52,7 @@ async function startPython({ source, wasm }: PythonFiles, seed: number) {
   }
 }
 
-type Job = (LogicJob | ProfileJob | LabJob<LabId>) & { python?: PythonFiles }
+type Job = (LogicJob | ProfileJob | LabJob<LabId> | DsaJob) & { python?: PythonFiles }
 
 self.onmessage = async (event: MessageEvent<Job>) => {
   const job = event.data
@@ -65,11 +69,30 @@ self.onmessage = async (event: MessageEvent<Job>) => {
       clock,
       nextTurn,
       load: python?.loadHandler ?? loadHandler,
+      loadBlock,
       lineOf,
       onEnter: (test, component) => report({ type: 'enter', test, component }),
     }
 
-    if (job.kind === 'lab') {
+    if (job.kind === 'dsa') {
+      const blocks: DsaHost = {
+        load: loadBlock,
+        lineOf,
+        onEnter: (component) => report({ type: 'enter', test: 0, component }),
+      }
+      const nothing = { steps: [], error: null, stopped: false }
+      // Measuring runs the code thousands of times, so it reports once a size.
+      const size = () => report({ type: 'enter', test: 0, component: job.design.blocks[0]!.id })
+      const result = job.measure
+        ? {
+            ...nothing,
+            cost: costs(job.design, { load: loadBlock, lineOf }, undefined, job.seed, size),
+          }
+        : job.test
+          ? { ...nothing, tests: checkDsa(job.design, blocks) }
+          : runDsa(job.design, blocks)
+      report({ type: 'dsa', ...result })
+    } else if (job.kind === 'lab') {
       const lab = labs[job.lab]
       const result = runLab(lab, job.code, {
         load,

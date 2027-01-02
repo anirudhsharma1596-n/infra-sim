@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import type { ComponentType } from '../catalog/types.ts'
+import type { DsaComponent } from '../dsa/engine/types.ts'
 import * as design from '../engine/design.ts'
 import type { Failure, Language, Project, ProjectEdge, ProjectRequest } from '../engine/project.ts'
 import { createProject, type ScenarioId } from '../scenarios/index.ts'
@@ -35,11 +36,13 @@ function keepCode(restored: Project, current: Project): Project {
     delete copy.code
     delete copy.python
     delete copy.unreviewed
+    // Another algorithm is other code: whether it was looked over goes with it.
+    const asked = node.algorithm === now.algorithm ? now.unreviewed : node.unreviewed
     return {
       ...copy,
       ...(now.code !== undefined && { code: now.code }),
       ...(now.python !== undefined && { python: now.python }),
-      ...(now.unreviewed && { unreviewed: true }),
+      ...(asked && { unreviewed: true }),
     }
   })
   const { language, traffic, failures, requests, records } = current
@@ -69,7 +72,14 @@ interface DesignState {
   open: (scenarioId: ScenarioId) => void
   /** Swaps in another design, such as an import, as a step that can be undone. */
   replace: (project: Project) => void
-  add: (type: ComponentType, at: design.Point, params?: Record<string, unknown>) => void
+  add: (
+    type: ComponentType,
+    at: design.Point,
+    params?: Record<string, unknown>,
+    algorithm?: DsaComponent,
+  ) => void
+  /** Puts another copy of an algorithm in a DSA component's box. */
+  setAlgorithm: (id: string, algorithm: DsaComponent) => void
   connect: (from: string, to: string) => void
   remove: (nodeIds: string[], edges: ProjectEdge[]) => void
   move: (moves: ({ id: string } & design.Point)[], dragging: boolean) => void
@@ -166,8 +176,10 @@ export const useDesignStore = create<DesignState>()((set, get) => {
       set(nothingSelected)
     },
 
-    add: (type, at, params) => {
-      const { project, id } = design.addNode(get().project, type, at, params)
+    setAlgorithm: (id, algorithm) => commit(design.setAlgorithm(get().project, id, algorithm)),
+
+    add: (type, at, params, algorithm) => {
+      const { project, id } = design.addNode(get().project, type, at, params, algorithm)
       commit(project)
       set({ selectedNodes: [id], selectedEdges: [] })
     },

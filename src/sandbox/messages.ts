@@ -2,6 +2,7 @@
 // trusts none of it and checks every message.
 import { z } from 'zod'
 import { componentTypes } from '../catalog/types.ts'
+import { resultShape } from '../dsa/engine/schema.ts'
 import type { Visit } from '../engine/load/types.ts'
 import type { Call } from '../engine/logic/types.ts'
 
@@ -81,6 +82,17 @@ const visitSchema: z.ZodType<Visit> = z.lazy(() =>
     keyed: z.boolean().optional(),
     error: z.boolean().optional(),
     repeat: z.boolean().optional(),
+    work: z
+      .array(
+        z.object({
+          component: z.string(),
+          items: z.number(),
+          steps: z.number().min(0),
+          over: z.boolean().optional(),
+        }),
+      )
+      .max(200)
+      .optional(),
   }),
 )
 
@@ -149,6 +161,7 @@ export const messageSchema = z.discriminatedUnion('type', [
     answers: z.unknown(),
     error: errorSchema.nullable(),
   }),
+  z.object({ type: z.literal('dsa'), ...resultShape }),
   z.object({ type: z.literal('crashed'), message: z.string() }),
 ])
 

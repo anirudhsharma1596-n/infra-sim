@@ -1,4 +1,5 @@
 import { agent, embeddingModel, tool, vectorDb } from './ai.ts'
+import { algorithm } from './algorithm.ts'
 import { aiModel } from './aiModel.ts'
 import { apiGateway } from './apiGateway.ts'
 import { appServer } from './appServer.ts'
@@ -40,5 +41,6 @@ export const components: Record<ComponentType, ComponentDef> = {
   stream,
   payment,
   'email-sms': emailSms,
+  algorithm,
   'virtual-network': virtualNetwork,
 }

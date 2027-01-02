@@ -300,6 +300,14 @@ function Results({ result }: { result: LoadResult }) {
           )}
         </div>
       ))}
+      {result.work?.map((item) => (
+        <p key={`${item.caller}|${item.component}`} data-testid="work">
+          <code>{item.caller}</code> runs <code>{item.component}</code>:{' '}
+          {item.over ? 'more than ' : 'about '}
+          <strong>{count(item.steps)} steps</strong> on {count(item.items)} items, which is about{' '}
+          {time(item.ms)} of each call (estimate).
+        </p>
+      ))}
       {result.tokens?.map(({ component, perRequest }) => (
         <p key={component} data-testid="tokens">
           <code>{component}</code> is sent about <strong>{count(perRequest)} tokens</strong> for

@@ -7,12 +7,14 @@ import { labCode } from '../../store/labStore.ts'
 import { CodeEditor } from '../editor/CodeEditor.tsx'
 import { LanguageSelect } from '../LanguageSelect.tsx'
 import { button } from '../buttons.ts'
+import { AlgorithmCode } from './AlgorithmCode.tsx'
 
 export function CodePanel() {
   const nodes = useDesignStore((state) => state.project.nodes)
   const selected = useDesignStore((state) => state.selectedNodes)
+  // A DSA component's code can only be read here, but it belongs in the list.
   const editable = nodes.filter(
-    (node) => components[node.type].runtime === 'user-code' || hasOwnPolicy(node),
+    (node) => components[node.type].runtime === 'user-code' || node.algorithm || hasOwnPolicy(node),
   )
   const node = selected.length === 1 ? editable.find((other) => other.id === selected[0]) : undefined
   const language = useDesignStore((state) => state.project.language ?? 'javascript')
@@ -45,6 +47,8 @@ export function CodePanel() {
       </div>
     )
   }
+
+  if (node.algorithm) return <AlgorithmCode id={node.id} algorithm={node.algorithm} />
 
   const copyFromLab = async () => {
     const code = await labCode('cache-eviction', language)
