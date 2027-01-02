@@ -5,6 +5,8 @@ export const componentTypes = [
   'api-gateway',
   'cdn',
   'load-balancer',
+  'rate-limiter',
+  'websocket',
   'app-server',
   'cache',
   'database',
@@ -18,7 +20,10 @@ export const componentTypes = [
   'agent',
   'tool',
   'queue',
+  'notifications',
+  'stream',
   'payment',
+  'email-sms',
   'virtual-network',
 ] as const
 
@@ -49,8 +54,13 @@ export const isDatabase = (type: ComponentType) => databaseTypes.includes(type)
 /** The components whose code runs on AWS Lambda. */
 export const isFunction = (type: ComponentType) => type === 'agent' || type === 'tool'
 
+/** Database operations that change what is held. */
+const changes = ['put', 'add', 'addItem', 'removeItem', 'delete']
+
 /** Whether a call changes what a store holds, as writes are counted apart. */
 export function sideOf(type: ComponentType, op: string | undefined): 'read' | 'write' {
-  const writes = (isDatabase(type) && op === 'put') || (type === 'vector-db' && op === 'upsert')
+  const writes =
+    (isDatabase(type) && op !== undefined && changes.includes(op)) ||
+    (type === 'vector-db' && op === 'upsert')
   return writes ? 'write' : 'read'
 }

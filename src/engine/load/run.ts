@@ -11,6 +11,7 @@ import { partsOf } from './cluster.ts'
 import { createConditions, type Lane, type State } from './conditions.ts'
 import { hitRatios, type KeyTraffic } from './hitRatio.ts'
 import { Histogram } from './histogram.ts'
+import { initialLimiter, stepLimiter, type LimiterState } from './limiter.ts'
 import { stepQueue, waiting } from './queue.ts'
 import { summariseNodes } from './soFar.ts'
 import type {
@@ -75,48 +76,81 @@ const count = (value: number) => Math.round(value).toLocaleString('en-US')
 
 const laneCapacity = (lane: Lane) => lane.servers / (lane.serviceMs / 1000)
 
-/** How often each component is called. What waits on a queue is counted apart. */
-function countVisits(visits: Visit[], partOf: PartOf): Map<string, number> {
-  const counts = new Map<string, number>()
-  const count = (key: string) => counts.set(key, (counts.get(key) ?? 0) + 1)
-  const walk = (visit: Visit) => {
-    if (visit.via) count(keyOf(visit.via, 'read'))
+/** Calls to one component, and the leaky buckets they passed on the way. */
+interface Counted {
+  key: string
+  behind: string[]
+  times: number
+}
+
+/**
+ * How often each component is called. What waits on a queue is counted apart.
+ * `holding` are the limiters that keep requests and let them out later.
+ */
+function countVisits(visits: Visit[], partOf: PartOf, holding: ReadonlySet<string>): Counted[] {
+  const counts = new Map<string, Counted>()
+  const count = (key: string, behind: string[]) => {
+    const name = `${key}@${behind.join()}`
+    const seen = counts.get(name)
+    if (seen) seen.times++
+    else counts.set(name, { key, behind, times: 1 })
+  }
+  const walk = (visit: Visit, behind: string[]) => {
+    if (visit.via) count(keyOf(visit.via, 'read'), behind)
     // A call the NAT gateway dropped never reaches the other side.
     if (!visit.blocked) {
-      count(keyOf(visit.component, visit.side, partOf(visit.component, visit.key)))
+      count(keyOf(visit.component, visit.side, partOf(visit.component, visit.key)), behind)
     }
-    if (!visit.later) visit.stages.forEach((stage) => stage.forEach(walk))
+    const below = holding.has(visit.component) ? [...behind, visit.component] : behind
+    if (!visit.later) visit.stages.forEach((stage) => stage.forEach((child) => walk(child, below)))
   }
-  visits.forEach(walk)
-  return counts
+  visits.forEach((visit) => walk(visit, []))
+  return [...counts.values()]
 }
 
 /** Users itself is the source, not a visit. */
 const called = (root: Visit) => root.stages.flat()
 
-/** One message a path leaves on a queue, and what handling it takes. */
+/** One message a path leaves on a queue or a stream, and what handling it takes. */
 interface Job {
+  /** Where it waits: a queue, or one reader's way through a stream. */
   queue: string
+  /** The queue or stream itself. */
+  component: string
+  /** For a stream, the box reading it. */
+  reader?: string
+  /** For a stream, the key, when every request uses the same one. */
+  key?: string
   consumer: Visit
   /** How many queues lie between it and the user. */
   depth: number
   ok: boolean
-  counts: Map<string, number>
+  counts: Counted[]
 }
 
-function jobsOf(root: Visit, partOf: PartOf): Job[] {
+function jobsOf(
+  root: Visit,
+  partOf: PartOf,
+  holding: ReadonlySet<string>,
+  models: Record<string, NodeModel>,
+): Job[] {
   const jobs: Job[] = []
   const walk = (visit: Visit, depth: number) => {
     const below = visit.stages.flat()
     if (!visit.later) return below.forEach((child) => walk(child, depth))
     if (visit.rejected) return
+    const stream = models[visit.component]?.kind === 'stream'
     for (const consumer of below) {
       jobs.push({
-        queue: visit.component,
+        // Each reader of a stream keeps its own place in it.
+        queue: stream ? `${visit.component}>${consumer.component}` : visit.component,
+        component: visit.component,
+        ...(stream && { reader: consumer.component }),
+        ...(stream && visit.key !== undefined && { key: visit.key }),
         consumer,
         depth,
         ok: !consumer.failed && !consumer.rejected,
-        counts: countVisits([consumer], partOf),
+        counts: countVisits([consumer], partOf, holding),
       })
       walk(consumer, depth + 1)
     }
@@ -168,12 +202,23 @@ export function runLoad(input: LoadInput): LoadResult {
     hits: Map<string, number>,
   ) => shares(variants, rejects, hits, partOf)
 
+  /** Leaky buckets: what they send on is not what has just arrived. */
+  const holding = new Set(
+    Object.entries(models).flatMap(([id, model]) =>
+      model.kind === 'limiter' && model.algorithm === 'leaky-bucket' ? [id] : [],
+    ),
+  )
+  /** For each of those, what it sends on for each request it takes in. */
+  let flows = new Map<string, number>()
+  /** What each limiter remembers from the second before. */
+  let limiters = new Map<string, LimiterState>()
+
   const mixTotal = profiles.reduce((sum, item) => sum + (traffic.mix[item.name] ?? 0), 0)
   const types = profiles.map((profile) => ({
     profile,
     share: mixTotal ? (traffic.mix[profile.name] ?? 0) / mixTotal : 0,
-    visits: profile.variants.map((variant) => countVisits(called(variant.root), partOf)),
-    jobs: profile.variants.map((variant) => jobsOf(variant.root, partOf)),
+    visits: profile.variants.map((variant) => countVisits(called(variant.root), partOf, holding)),
+    jobs: profile.variants.map((variant) => jobsOf(variant.root, partOf, holding, models)),
     histogram: new Histogram(),
     offered: 0,
     errors: 0,
@@ -200,8 +245,8 @@ export function runLoad(input: LoadInput): LoadResult {
   /** The time a visit takes with no queues: itself, then each stage's slowest call. */
   function nominalMs(visit: Visit): number {
     if (visit.rejected) return 0
-    // Putting a message on a queue doesn't wait for what becomes of it.
-    const waitedFor = visit.later ? [] : visit.stages
+    // Sending a message on doesn't wait for what becomes of it.
+    const waitedFor = visit.later || visit.push ? [] : visit.stages
     const ms = waitedFor.reduce(
       (total, stage) =>
         total +
@@ -249,6 +294,29 @@ export function runLoad(input: LoadInput): LoadResult {
     return [...depths].sort((a, b) => a[1] - b[1]).map(([id]) => id)
   })()
 
+  /** What each of those is: the component, and for a stream who reads it. */
+  const inboxes = new Map(
+    queues.map((id) => {
+      const held = types.flatMap(({ jobs }) => jobs.flat()).filter((job) => job.queue === id)
+      const { component, reader } = held[0]!
+      const model = models[component]
+      // Events with different keys use every partition. With the same keys
+      // every time, only the partitions those keys go to.
+      const sameKey = held.every((job) => job.key !== undefined)
+      let atOnce = model?.kind === 'queue' ? model.concurrency : 0
+      if (model?.kind === 'stream') {
+        const used = new Set(held.map((job) => hash(job.key ?? '') % model.partitions))
+        atOnce = sameKey ? used.size : model.partitions
+      }
+      return [id, { component, reader, sameKey, atOnce }] as const
+    }),
+  )
+  /** "queue", or "stream for app2". */
+  const inboxName = (id: string) => {
+    const { component, reader } = inboxes.get(id)!
+    return reader ? `${name(component)} for ${name(reader)}` : name(component)
+  }
+
   /** Messages waiting on each queue. */
   const waitingOn = new Map<string, number>()
   /** How long handling one message takes, going by the second before. */
@@ -269,11 +337,9 @@ export function runLoad(input: LoadInput): LoadResult {
 
   /** What a queue's consumer gets through in one second. */
   function flowOf(id: string, incoming: number, parts: number[][]) {
-    const model = models[id]
     const messages = messagesOn(id, parts)
     const total = sum(messages.map((message) => message.weight))
-    const concurrency = model?.kind === 'queue' ? model.concurrency : 0
-    const capacity = concurrency / (Math.max(1, messageMs.get(id) ?? 1) / 1000)
+    const capacity = inboxes.get(id)!.atOnce / (Math.max(1, messageMs.get(id) ?? 1) / 1000)
     const attempted = total ? Math.min((waitingOn.get(id) ?? 0) + incoming, capacity) : 0
     const succeeded = sum(messages.map((item) => (item.job.ok ? item.weight : 0)))
     return { messages, total, capacity, attempted, success: total ? succeeded / total : 0 }
@@ -345,6 +411,8 @@ export function runLoad(input: LoadInput): LoadResult {
     return Math.min(group.ttlSeconds ?? cap, cap)
   }
 
+  /** Limiters that have turned something away. */
+  const limited = new Set<string>()
   let states = new Map<string, State>()
   let second = 0
   let backlog = new Map<string, number>()
@@ -367,9 +435,10 @@ export function runLoad(input: LoadInput): LoadResult {
 
   function visitsAt(rate: number, rejects: Map<string, number>, hits: Map<string, number>) {
     const arrivals = new Map<string, number>()
-    const add = (counts: Map<string, number>, rate: number) => {
-      for (const [key, times] of counts) {
-        arrivals.set(key, (arrivals.get(key) ?? 0) + rate * times)
+    const add = (counts: Counted[], rate: number) => {
+      for (const { key, behind, times } of counts) {
+        const flow = behind.reduce((factor, id) => factor * (flows.get(id) ?? 1), 1)
+        arrivals.set(key, (arrivals.get(key) ?? 0) + rate * times * flow)
       }
     }
     const parts = partsFor(rejects, hits)
@@ -378,12 +447,19 @@ export function runLoad(input: LoadInput): LoadResult {
     })
     // Then what the consumers do with the messages they are able to take.
     for (const queue of queues) {
-      const flow = flowOf(queue, arrivals.get(keyOf(queue, 'read')) ?? 0, parts)
+      const { component } = inboxes.get(queue)!
+      const flow = flowOf(queue, putOn(component, arrivals, rejects), parts)
       for (const { job, weight } of flow.messages) {
         add(job.counts, (flow.attempted * weight) / flow.total)
       }
     }
     return arrivals
+  }
+
+  /** Messages a second that get onto a queue or a stream. */
+  function putOn(id: string, arrivals: Map<string, number>, rejects: Map<string, number>) {
+    const key = keyOf(id, 'read')
+    return (arrivals.get(key) ?? 0) * (1 - (rejects.get(key) ?? 0))
   }
 
   /** One second of one queue. */
@@ -403,20 +479,37 @@ export function runLoad(input: LoadInput): LoadResult {
     const key = keyOf(id, side)
     const spread = arrivals.get(key) ?? 0
 
+    if (model.kind === 'limiter') {
+      const before = limiters.get(id) ?? initialLimiter(model)
+      const { passed, rejected, state: after } = stepLimiter(model, before, spread, second)
+      return {
+        asked: spread,
+        rejected,
+        share: spread > 0 ? Math.min(1, rejected / spread) : 0,
+        parts: [],
+        capacity: model.rps,
+        reaching: spread,
+        lanes: [],
+        limiter: { passed, state: after },
+      }
+    }
+
     if (model.kind === 'queue') {
       // A queue takes whatever is put on it.
       const capacity = model.concurrency / ((messageMs.get(id) ?? 1000) / 1000)
       return { asked: spread, rejected: 0, share: 0, parts: [], capacity, reaching: spread, lanes: [] }
     }
 
-    if (model.kind === 'limit' || model.kind === 'function') {
+    if (model.kind === 'limit' || model.kind === 'function' || model.kind === 'stream') {
       // So many can run at once, and each holds its place until it has finished.
       const capacity =
         model.kind === 'function'
           ? model.concurrency / ((runMs.get(id) ?? state.serviceMs) / 1000)
-          : side === 'write'
-            ? model.writeRps
-            : model.readRps
+          : model.kind === 'stream'
+            ? model.rps
+            : side === 'write'
+              ? model.writeRps
+              : model.readRps
       const rejected = state.lost ? spread : stepQueue(0, spread, capacity, 0).rejected
       const share = spread > 0 ? Math.min(1, rejected / spread) : state.lost
       const reaching = state.lost ? 0 : spread
@@ -476,18 +569,30 @@ export function runLoad(input: LoadInput): LoadResult {
 
   type Step = ReturnType<typeof queueFor>
 
-  /** The share each component would turn away. Leaves the queues as they are. */
+  /** What a leaky bucket sends on, for each request it takes in this second. */
+  function flowThrough(into: Map<string, number>, id: string, step: Step) {
+    const { limiter, asked, rejected } = step
+    if (!limiter || !holding.has(id)) return
+    into.set(id, asked > rejected ? limiter.passed / (asked - rejected) : 0)
+  }
+
+  /**
+   * The share each component would turn away. Leaves the queues as they are.
+   */
   function turnedAway(arrivals: Map<string, number>) {
     const result = new Map<string, number>()
+    const sentOn = new Map<string, number>()
     for (const [id, model] of Object.entries(models)) {
       for (const side of sidesOf(model)) {
-        turnAway(result, id, side, queueFor(id, model, side, arrivals))
+        const step = queueFor(id, model, side, arrivals)
+        turnAway(result, id, side, step)
+        flowThrough(sentOn, id, step)
       }
     }
     if (input.network) {
       result.set(keyOf(input.network.id, 'read'), conditions.natDown(second) ? 1 : 0)
     }
-    return result
+    return { result, sentOn }
   }
 
   /**
@@ -498,11 +603,12 @@ export function runLoad(input: LoadInput): LoadResult {
   function settledArrivals(rate: number) {
     let arrivals = arrivalsFor(rate)
     for (let round = 0; round < 8; round++) {
-      const next = turnedAway(arrivals)
-      const moved = [...next].some(
-        ([key, share]) => Math.abs(share - (rejects.get(key) ?? 0)) > 1e-3,
-      )
-      rejects = next
+      const { result, sentOn } = turnedAway(arrivals)
+      const moved =
+        [...result].some(([key, share]) => Math.abs(share - (rejects.get(key) ?? 0)) > 1e-3) ||
+        [...sentOn].some(([id, flow]) => Math.abs(flow - (flows.get(id) ?? 1)) > 1e-3)
+      rejects = result
+      flows = sentOn
       if (!moved) break
       arrivals = arrivalsFor(rate)
     }
@@ -551,11 +657,11 @@ export function runLoad(input: LoadInput): LoadResult {
       seen.piling = true
       conditions.events.push({
         second,
-        text: `Messages are piling up in ${name(id)}: ${count(seen.left)} are waiting.`,
+        text: `Messages are piling up in ${inboxName(id)}: ${count(seen.left)} are waiting.`,
       })
     } else if (seen.piling && !seen.left) {
       seen.piling = false
-      conditions.events.push({ second, text: `${name(id)} has caught up.` })
+      conditions.events.push({ second, text: `${inboxName(id)} has caught up.` })
     }
 
     return {
@@ -580,8 +686,8 @@ export function runLoad(input: LoadInput): LoadResult {
         let pick = rng() * total
         let index = 0
         while (index < timed.length - 1 && (pick -= timed[index]!.weight) >= 0) index++
-        const { consumer } = timed[index]!.job
-        const hop = hopMs + crossing(queue, consumer.component)
+        const { consumer, component } = timed[index]!.job
+        const hop = hopMs + crossing(component, consumer.component)
         ms += Math.min(2 * hop + journey(consumer, sampled, new Map()), VISIBILITY_MS)
       }
       messageMs.set(queue, ms / TIMED_MESSAGES)
@@ -609,6 +715,7 @@ export function runLoad(input: LoadInput): LoadResult {
     /** Share each queue turns away, for choosing where a journey goes. */
     const full = new Map<string, number>()
     const nextBacklog = new Map<string, number>()
+    const nextLimiters = new Map<string, LimiterState>()
     const nodes: Record<string, NodeTick> = {}
     for (const [id, model] of Object.entries(models)) {
       const state = states.get(id)!
@@ -633,6 +740,20 @@ export function runLoad(input: LoadInput): LoadResult {
         turnAway(rejects, id, side, step)
         node.arrivals += asked
         node.rejected += step.rejected
+        if (step.limiter && model.kind === 'limiter') {
+          const { state: after } = step.limiter
+          nextLimiters.set(id, after)
+          node.queue = after.waiting
+          node.limit = true
+          waits.set(key, { backlogMs: (after.waiting / model.rps) * 1000, chance: 0, waitMs: 0 })
+          if (step.rejected >= 1 && !limited.has(id)) {
+            limited.add(id)
+            conditions.events.push({
+              second,
+              text: `${name(id)} began turning requests away: more asked than its limit of ${count(model.rps)} a second.`,
+            })
+          }
+        }
 
         // The busiest queue speaks for the component.
         let busiest: Pick<Peak, 'arrivals' | 'capacity' | 'isSlow' | 'isHot'> = {
@@ -674,6 +795,7 @@ export function runLoad(input: LoadInput): LoadResult {
       nodes[id] = node
     }
     backlog = nextBacklog
+    limiters = nextLimiters
     if (input.network) {
       const key = keyOf(input.network.id, 'read')
       rejects.set(key, conditions.natDown(second) ? 1 : 0)
@@ -681,7 +803,18 @@ export function runLoad(input: LoadInput): LoadResult {
 
     const parts = partsFor(rejects, hits)
     for (const id of queues) {
-      nodes[id] = advanceQueue(id, arrivals.get(keyOf(id, 'read')) ?? 0, parts)
+      const { component } = inboxes.get(id)!
+      const tick = advanceQueue(id, putOn(component, arrivals, rejects), parts)
+      // A stream is already here, with what its brokers took. All its readers
+      // are shown together: what waits for any of them, and the longest.
+      const own = nodes[component]
+      nodes[component] = own
+        ? {
+            ...own,
+            queue: own.queue + tick.queue,
+            oldestS: Math.max(own.oldestS ?? 0, tick.oldestS ?? 0),
+          }
+        : tick
     }
     // A queue nothing is ever put on still has its place on the canvas.
     for (const [id, model] of Object.entries(models)) {
@@ -793,6 +926,7 @@ export function runLoad(input: LoadInput): LoadResult {
         // Log-normal, keeping the mean.
         ms *= Math.exp(model.spread * normal - model.spread ** 2 / 2)
       }
+      if (model.kind === 'limiter') ms += queues.waits.get(key)?.backlogMs ?? 0
       const wait = lane && queues.waits.get(`${key}|${lane.key}`)
       if (wait) {
         ms += wait.backlogMs
@@ -801,7 +935,7 @@ export function runLoad(input: LoadInput): LoadResult {
       spent.set(visit.component, (spent.get(visit.component) ?? 0) + ms)
     }
     let below = 0
-    for (const stage of visit.later ? [] : visit.stages) {
+    for (const stage of visit.later || visit.push ? [] : visit.stages) {
       let longest = 0
       for (const child of stage) {
         const hop = hopMs + crossing(visit.component, child.component)
@@ -867,6 +1001,12 @@ export function runLoad(input: LoadInput): LoadResult {
             item.tokensPerS = (item.tokensPerS ?? 0) + perSecond * visit.tokens
             item.countedPerS = (item.countedPerS ?? 0) + perSecond
           }
+          // A copy sent to your own server is paid for. Queues and functions
+          // take theirs free.
+          if (visit.push) {
+            const servers = visit.stages.flat().filter((to) => models[to.component]?.kind === 'pool')
+            item.writesPerS += perSecond * servers.length
+          }
           if (models[visit.component]?.kind === 'function' && !visit.rejected) {
             item.running = (item.running ?? 0) + (perSecond * nominalMs(visit)) / 1000
           }
@@ -927,8 +1067,9 @@ export function runLoad(input: LoadInput): LoadResult {
   const offered = sum(types.map((type) => type.offered))
   const bill = input.billing ? billFor(input.billing) : null
 
-  const queueSummaries = [...history].map(([component, seen]) => ({
-    component,
+  const queueSummaries = [...history].map(([id, seen]) => ({
+    component: inboxes.get(id)!.component,
+    ...(inboxes.get(id)!.reader && { reader: inboxes.get(id)!.reader }),
     peakBacklog: Math.round(seen.peak),
     left: Math.round(seen.left),
     oldestS: seen.oldestS,
@@ -937,10 +1078,16 @@ export function runLoad(input: LoadInput): LoadResult {
     if (!seen.left) continue
     conditions.events.push({
       second: end - 1,
-      text: `At the end ${count(seen.left)} messages were still waiting in ${name(id)}, the oldest for ${second - 1 - seen.oldest} s.`,
+      text: `At the end ${count(seen.left)} messages were still waiting in ${inboxName(id)}, the oldest for ${second - 1 - seen.oldest} s.`,
     })
   }
   const behind = [...history].sort((a, b) => b[1].oldestS - a[1].oldestS)[0]
+  const backlogOf = (id: string, seen: { arrivals: number; capacity: number; oldestS: number }) => {
+    const { component, reader, sameKey } = inboxes.get(id)!
+    const { arrivals, capacity, oldestS } = seen
+    const stream = reader ? { reader, sameKey } : undefined
+    return { component, arrivals, capacity, oldestS, ...(stream && { stream }) }
+  }
 
   return {
     ticks,
@@ -977,9 +1124,7 @@ export function runLoad(input: LoadInput): LoadResult {
       models,
       name,
       refusal,
-      behind && behind[1].oldestS >= PILING_S
-        ? { component: behind[0], ...behind[1] }
-        : undefined,
+      behind && behind[1].oldestS >= PILING_S ? backlogOf(...behind) : undefined,
     ),
     queues: queueSummaries,
     errors: [

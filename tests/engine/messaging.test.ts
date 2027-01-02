@@ -1,5 +1,6 @@
 // A queue: work that is done after the user already has an answer.
 import { describe, expect, it } from 'vitest'
+import { setupOf } from '../../src/catalog/setup.ts'
 import type { ComponentType } from '../../src/catalog/types.ts'
 import { connectionProblem } from '../../src/engine/design.ts'
 import { runProfile } from '../../src/engine/load/profile.ts'
@@ -314,6 +315,49 @@ describe('a queue in the load test', () => {
     expect(at(39)).toBeCloseTo(400, -2)
     expect(at(119)).toBe(0)
     expect(result.summary.types.order!.errorRate).toBe(0)
+  })
+
+  // A consumer asks for its messages, so one that has stopped gets none.
+  it('gives a stopped consumer’s messages to the ones still up', () => {
+    const input = shop(50, 20, [{ kind: 'lose-zone', target: 'a', atS: 20, forS: 60 }])
+    const worker = input.models.worker as Extract<NodeModel, { kind: 'pool' }>
+    input.models.worker = {
+      ...worker,
+      instances: 2,
+      fleet: {
+        max: 0,
+        zones: 2,
+        startS: 180,
+        scaleAt: 0.7,
+        balancer: { pull: true, leastOutstanding: true, noticeS: 0, rejoinS: 0 },
+      },
+    }
+
+    const result = runLoad(input)
+    const words = result.events.map((event) => event.text).join(' ')
+
+    expect(result.ticks[50]!.nodes.worker!.up).toBe(1)
+    expect(result.ticks[50]!.nodes.worker!.rejected).toBe(0)
+    expect(result.queues![0]!.peakBacklog).toBe(0)
+    expect(words).not.toContain('load balancer')
+  })
+
+  it('treats the servers behind a queue that way', () => {
+    const place = (id: string, type: ComponentType) => ({
+      id,
+      type,
+      x: 0,
+      y: 0,
+      params: { aws: {}, azure: {} },
+    })
+    const project = {
+      nodes: [place('queue', 'queue'), place('worker', 'app-server')],
+      edges: [{ from: 'queue', to: 'worker' }],
+    } as unknown as Project
+
+    const { model } = setupOf(project, project.nodes[1]!)
+
+    expect(model?.kind === 'pool' && model.fleet?.balancer).toMatchObject({ pull: true })
   })
 
   it('charges three requests for each message', () => {

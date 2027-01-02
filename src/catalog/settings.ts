@@ -11,14 +11,22 @@ import {
   assumed,
   embeddings,
   lambda,
+  mskBrokers,
   rds,
 } from './facts/aws.ts'
 import { serviceMs } from './facts/latency.ts'
+import { limiterTypes } from './rateLimiter.ts'
 import type { ComponentType } from './types.ts'
 
 export type Values = Record<string, number | string | boolean>
 
-export type ParamDef = { key: string; label: string; help?: string } & (
+export type ParamDef = {
+  key: string
+  label: string
+  help?: string
+  /** Shown only when this says so. Left out, it always is. */
+  when?: (values: Values) => boolean
+} & (
   | {
       kind: 'number'
       /** A number, or worked out from the settings listed before this one. */
@@ -28,7 +36,7 @@ export type ParamDef = { key: string; label: string; help?: string } & (
       integer?: boolean
       unit?: string
     }
-  | { kind: 'choice'; default: string; options: { value: string; label: string }[] }
+  | { kind: 'choice'; default: string; options: { value: string; label: string; help?: string }[] }
   | { kind: 'toggle'; default: boolean }
 )
 
@@ -108,6 +116,28 @@ const onLambda = (timeoutS: number): ParamDef[] => [
 
 export const settings: Record<ComponentType, ParamDef[]> = {
   users: [],
+  websocket: [
+    {
+      key: 'connections',
+      label: 'People connected at once',
+      kind: 'number',
+      default: 10_000,
+      min: 0,
+      max: 10_000_000,
+      integer: true,
+      help: 'Each one is paid for by the minute. It doesn’t change how many messages are sent.',
+    },
+    {
+      key: 'rateLimit',
+      label: 'Messages a second allowed',
+      kind: 'number',
+      default: 10_000,
+      min: 1,
+      max: 1_000_000,
+      integer: true,
+      help: 'In and out together. This is a quota for the whole account, which AWS can raise.',
+    },
+  ],
   'api-gateway': [
     {
       key: 'apiType',
@@ -153,6 +183,59 @@ export const settings: Record<ComponentType, ParamDef[]> = {
       integer: true,
       unit: 's',
       help: 'The longest the CDN keeps a copy before asking again. 0 turns caching off.',
+    },
+  ],
+  'rate-limiter': [
+    {
+      key: 'algorithm',
+      label: 'Type',
+      kind: 'choice',
+      default: 'token-bucket',
+      options: [...limiterTypes],
+    },
+    {
+      key: 'limitRps',
+      label: 'Limit',
+      kind: 'number',
+      default: 1000,
+      min: 1,
+      max: 1_000_000,
+      integer: true,
+      unit: 'requests/s',
+    },
+    {
+      key: 'windowS',
+      label: 'Window',
+      kind: 'number',
+      default: 10,
+      min: 2,
+      max: 60,
+      integer: true,
+      unit: 's',
+      help: 'A window lets through the limit × its length. Whole seconds, as the load test moves a second at a time.',
+      when: (values) => values.algorithm === 'fixed-window' || values.algorithm === 'sliding-window',
+    },
+    {
+      key: 'bucketSize',
+      label: 'Tokens it can save up',
+      kind: 'number',
+      default: 2000,
+      min: 0,
+      max: 10_000_000,
+      integer: true,
+      help: 'How big a burst gets through on top of the limit.',
+      when: (values) => values.algorithm === 'token-bucket',
+    },
+    {
+      key: 'queueSize',
+      label: 'Requests that can wait in line',
+      kind: 'number',
+      default: 2000,
+      min: 0,
+      max: 10_000_000,
+      integer: true,
+      help: 'More waiting means fewer refused and longer answers.',
+      when: (values) => values.algorithm === 'leaky-bucket',
     },
   ],
   'load-balancer': [
@@ -519,7 +602,29 @@ export const settings: Record<ComponentType, ParamDef[]> = {
       help: 'How many the server it points to works on at the same time.',
     } as ParamDef,
   ],
+  notifications: [],
+  stream: [
+    {
+      // Kafka's own default, so a topic has one until you ask for more.
+      ...count('partitions', 'Partitions', 1, 1, 100),
+      help: 'Each box reads this many side by side, one event at a time in each.',
+    } as ParamDef,
+    count('brokers', 'Brokers', 3, 2, 30),
+    {
+      key: 'brokerType',
+      label: 'Broker type',
+      kind: 'choice',
+      default: 'kafka.m7g.large',
+      options: sized(mskBrokers),
+    },
+    {
+      ...count('diskGb', 'Disk on each broker', 100, 1, 16_384),
+      unit: 'GB',
+      help: 'Events are kept on it, so they can be read again.',
+    } as ParamDef,
+  ],
   payment: [],
+  'email-sms': [],
   'virtual-network': [
     {
       key: 'zones',

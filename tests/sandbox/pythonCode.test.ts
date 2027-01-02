@@ -18,6 +18,7 @@ import { pythonSolution as dpo } from '../../src/labs/dpo/python.ts'
 import { pythonSolution as hashing } from '../../src/labs/hashing/python.ts'
 import { pythonStarters, starters } from '../../src/labs/index.ts'
 import { pythonSolution as limiter } from '../../src/labs/limiter/python.ts'
+import { pythonSolution as pool } from '../../src/labs/pool/python.ts'
 import { pythonSolution as rlhf } from '../../src/labs/rlhf/python.ts'
 import { pythonSolution as sft } from '../../src/labs/sft/python.ts'
 import { pythonSolution as topK } from '../../src/labs/topk/python.ts'
@@ -29,11 +30,19 @@ import { blankScenario } from '../../src/scenarios/blank/index.ts'
 import { chatbot } from '../../src/scenarios/chatbot/index.ts'
 import { referenceProject as chatbotProject } from '../../src/scenarios/chatbot/solution.ts'
 import { shop } from '../../src/scenarios/ecommerce/index.ts'
+import { orders } from '../../src/scenarios/orders/index.ts'
+import { referenceProject as ordersProject } from '../../src/scenarios/orders/solution.ts'
 import { referenceProject as shopProject } from '../../src/scenarios/ecommerce/solution.ts'
 import { shortener } from '../../src/scenarios/shortener/index.ts'
 import { referenceProject as shortenerProject } from '../../src/scenarios/shortener/solution.ts'
 import { streaming } from '../../src/scenarios/streaming/index.ts'
 import { referenceProject } from '../../src/scenarios/streaming/solution.ts'
+import { clicks } from '../../src/scenarios/clicks/index.ts'
+import { referenceProject as clicksProject } from '../../src/scenarios/clicks/solution.ts'
+import { livechat } from '../../src/scenarios/livechat/index.ts'
+import { referenceProject as livechatProject } from '../../src/scenarios/livechat/solution.ts'
+import { tickets } from '../../src/scenarios/tickets/index.ts'
+import { referenceProject as ticketsProject } from '../../src/scenarios/tickets/solution.ts'
 import { loadPythonForTests } from './micropython.ts'
 
 let python: PythonRuntime
@@ -73,6 +82,10 @@ const challenges: [string, Scenario, () => Project][] = [
   ['streaming', streaming, referenceProject],
   ['shortener', shortener, shortenerProject],
   ['shop', shop, shopProject],
+  ['orders', orders, ordersProject],
+  ['tickets', tickets, ticketsProject],
+  ['clicks', clicks, clicksProject],
+  ['livechat', livechat, livechatProject],
   ['chatbot', chatbot, chatbotProject],
   ['blank', blankScenario(example), exampleProject],
 ]
@@ -94,7 +107,7 @@ describe.each(challenges)('%s in Python', (_, scenario, make) => {
   })
 })
 
-describe.each(challenges.slice(0, 4))('a load profile of %s in Python', (_, scenario, make) => {
+describe.each(challenges.slice(0, 8))('a load profile of %s in Python', (_, scenario, make) => {
   it('finds the same paths as in JavaScript', async () => {
     const profile = (project: Project) =>
       runProfile(buildProfileJob(project, scenario), hostFor(project))
@@ -133,6 +146,7 @@ const answers: Record<LabId, string> = {
   'cache-eviction': cache,
   'rate-limiter': limiter,
   'load-balancing': balancer,
+  'thread-pool': pool,
   'bloom-filter': bloom,
   autocomplete: trie,
   'top-k': topK,

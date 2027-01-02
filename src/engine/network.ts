@@ -23,12 +23,14 @@ export type Route = { ok: true; via?: string } | { ok: false; reason: string }
 /** Inside the virtual network, so no way out is needed. */
 const inside: ComponentType[] = [
   'load-balancer',
+  'rate-limiter',
   'app-server',
   'cache',
   'postgres',
   'mongodb',
   'cassandra',
   'vector-db',
+  'stream',
 ]
 /** Reached by a gateway endpoint. */
 const byEndpoint: ComponentType[] = ['database', 'object-storage']
@@ -42,10 +44,11 @@ export function route(design: Design, from: string, to: string): Route {
   if (source.type === 'queue') return route(design, to, from)
 
   if (target.type === 'app-server' && !inside.includes(source.type)) {
-    return {
-      ok: false,
-      reason: `${from} can't reach ${to}, which is in a private subnet. Put a load balancer in front of it and call that.`,
-    }
+    const fix =
+      source.type === 'notifications'
+        ? 'Put a queue between them: the server asks the queue for its messages.'
+        : 'Put a load balancer in front of it and call that.'
+    return { ok: false, reason: `${from} can't reach ${to}, which is in a private subnet. ${fix}` }
   }
   if (source.type !== 'app-server' || inside.includes(target.type)) return { ok: true }
 

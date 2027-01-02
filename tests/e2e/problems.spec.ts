@@ -23,8 +23,8 @@ test('the app starts with everything there is to work on', async ({ page }) => {
   for (const group of ['System design', 'AI', 'Distributed systems', 'DSA']) {
     await expect(page.getByRole('region', { name: group })).toBeVisible()
   }
-  await expect(page.getByRole('main').getByRole('link')).toHaveCount(15)
-  // Only the four challenges give stars.
+  await expect(page.getByRole('main').getByRole('link')).toHaveCount(20)
+  // Only the six challenges give stars.
   await expect(card(page, 'URL shortener')).toContainText('0 of 3 stars')
   await expect(card(page, 'Blank canvas')).not.toContainText('stars')
   await expect(card(page, 'Bloom filter')).not.toContainText('stars')
@@ -38,7 +38,7 @@ test('a card opens its canvas, and the header leads back', async ({ page }) => {
   await expect(page).toHaveURL(/#\/shortener$/)
   await expect(path(page)).toContainText('URL shortener')
   await expect(page.getByRole('button', { name: 'Undo' })).toBeVisible()
-  await expect(boxes(page).getByRole('button')).toHaveCount(18)
+  await expect(boxes(page).getByRole('button')).toHaveCount(22)
   await expect(boxes(page).getByRole('link')).toHaveCount(0)
 
   await path(page).getByRole('link', { name: 'Problems' }).click()

@@ -31,11 +31,23 @@ const errorSchema = z.object({
   message: z.string(),
 })
 
-const runSchema = z.object({
+const oneRunSchema = z.object({
   response: responseSchema.nullable(),
   trace: callSchema,
   timeMs: z.number(),
   error: errorSchema.nullable(),
+})
+
+const runSchema = oneRunSchema.extend({
+  /** Those sent at the same moment. */
+  others: z.array(oneRunSchema).max(100).optional(),
+  /** What stream readers did before it. */
+  caughtUp: z.array(callSchema).max(200).optional(),
+  /** What was sent down open connections. */
+  pushed: z
+    .array(z.object({ to: z.string(), data: z.unknown(), status: z.number() }))
+    .max(500)
+    .optional(),
 })
 
 const sideSchema = z.enum(['read', 'write'])
@@ -50,6 +62,7 @@ const visitSchema: z.ZodType<Visit> = z.lazy(() =>
     via: z.string().optional(),
     blocked: z.boolean().optional(),
     later: z.boolean().optional(),
+    push: z.boolean().optional(),
     failed: z.boolean().optional(),
     tokens: z.number().min(0).optional(),
   }),

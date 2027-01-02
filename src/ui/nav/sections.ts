@@ -1,4 +1,5 @@
 // The menus of boxes beside the canvas, and what the Problems page lists.
+import { limiterTypes } from '../../catalog/rateLimiter.ts'
 import type { ComponentType } from '../../catalog/types.ts'
 import type { Route } from './route.ts'
 
@@ -19,13 +20,18 @@ export const sections: Section[] = [
     group: 'cloud',
     components: [
       'api-gateway',
+      'websocket',
       'cdn',
       'load-balancer',
+      'rate-limiter',
       'app-server',
       'cache',
       'object-storage',
       'queue',
+      'notifications',
+      'stream',
       'payment',
+      'email-sms',
       'virtual-network',
     ],
   },
@@ -40,6 +46,16 @@ export const sections: Section[] = [
     components: ['agent', 'ai-model', 'embedding-model', 'vector-db', 'tool'],
   },
 ]
+
+/** Boxes that open into their types, and the setting each type is. */
+export const typesOf: Partial<
+  Record<
+    ComponentType,
+    { setting: string; types: readonly { value: string; label: string; help: string }[] }
+  >
+> = {
+  'rate-limiter': { setting: 'algorithm', types: limiterTypes },
+}
 
 export interface Problem {
   route: Route
@@ -63,6 +79,26 @@ export const catalogue: { title: string; problems: Problem[] }[] = [
         about: 'Short links, followed far more often than they are made.',
       },
       { route: 'shop', label: 'Online shop', about: 'A shop where orders go through a queue.' },
+      {
+        route: 'orders',
+        label: 'Order placed',
+        about: 'One order, and three parts of the shop that must all hear about it.',
+      },
+      {
+        route: 'tickets',
+        label: 'Tickets oversold',
+        about: 'Everyone buys at once, and the same seat is sold twice.',
+      },
+      {
+        route: 'clicks',
+        label: 'Track every click',
+        about: 'Keep up with every click, count it once and lose none.',
+      },
+      {
+        route: 'livechat',
+        label: 'Live chat',
+        about: 'Everyone sees a message the moment it is said, without asking.',
+      },
       { route: 'blank', label: 'Blank canvas', about: 'Write your own requests and build anything.' },
     ],
   },
@@ -101,6 +137,11 @@ export const catalogue: { title: string; problems: Problem[] }[] = [
         route: 'load-balancing',
         label: 'Load balancing',
         about: 'Pick which server gets the next request.',
+      },
+      {
+        route: 'thread-pool',
+        label: 'Thread pool',
+        about: 'Do a lot of work with only a few threads.',
       },
     ],
   },

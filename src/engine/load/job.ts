@@ -32,13 +32,14 @@ export function buildProfileJob(project: Project, scenario: Scenario): ProfileJo
     ...languageField(project),
     seed: project.seed,
     design: designOf(project, scenario),
-    requests: load.requests.map(({ name, entry, to, samples, varies, turns }) => ({
+    requests: load.requests.map(({ name, entry, to, samples, varies, turns, before }) => ({
       name,
       entry,
       ...(to && { to }),
       samples,
       varies,
       ...(turns && { turns }),
+      ...(before && { before }),
     })),
     data: {
       ...data,

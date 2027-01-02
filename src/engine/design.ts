@@ -33,13 +33,15 @@ export function addNode(
   project: Project,
   type: ComponentType,
   at: Point,
+  /** Settings it starts with, such as a rate limiter's type. */
+  params: Record<string, unknown> = {},
 ): { project: Project; id: string } {
   // There is only one virtual network.
   const existing = type === 'virtual-network' && project.nodes.find((node) => node.type === type)
   if (existing) return { project, id: existing.id }
 
   const id = nextId(project, type)
-  const node: ProjectNode = { id, type, x: at.x, y: at.y, params: { aws: {}, azure: {} } }
+  const node: ProjectNode = { id, type, x: at.x, y: at.y, params: { aws: params, azure: {} } }
   return { project: { ...project, nodes: [...project.nodes, node] }, id }
 }
 
@@ -51,6 +53,20 @@ export function setParam(project: Project, id: string, key: string, value: unkno
   return { ...project, nodes: project.nodes.map((other) => (other === node ? changed : other)) }
 }
 
+/** Code sending to users through a WebSocket goes back the way requests came in. */
+const sendsBack = (source: ComponentType, target: ComponentType) =>
+  target === 'websocket' && components[source].runtime === 'user-code'
+
+/**
+ * Whether an arrow is a server sending to users. Nothing follows from it, so it
+ * makes no loop with the arrow that brought the request.
+ */
+export function isPush({ nodes }: Pick<Project, 'nodes'>, { from, to }: ProjectEdge): boolean {
+  const source = nodes.find((node) => node.id === from)
+  const target = nodes.find((node) => node.id === to)
+  return !!source && !!target && sendsBack(source.type, target.type)
+}
+
 /** Is there a path of connections from one component to another? */
 function reaches(project: Project, from: string, to: string): boolean {
   const seen = new Set<string>()
@@ -59,7 +75,9 @@ function reaches(project: Project, from: string, to: string): boolean {
     if (id === to) return true
     if (seen.has(id)) continue
     seen.add(id)
-    for (const edge of project.edges) if (edge.from === id) queue.push(edge.to)
+    for (const edge of project.edges) {
+      if (edge.from === id && !isPush(project, edge)) queue.push(edge.to)
+    }
   }
   return false
 }
@@ -83,7 +101,13 @@ export function connectionProblem(project: Project, from: string, to: string): s
   }
   if (calls !== 'any' && !calls.includes(target.type)) {
     const allowed =
-      source.type === 'users' ? 'the CDN, the API gateway or a load balancer' : 'an App server'
+      source.type === 'users'
+        ? 'the CDN, the API gateway, a load balancer, a rate limiter or a WebSocket'
+        : source.type === 'notifications'
+          ? 'a Queue or an App server'
+          : source.type === 'websocket'
+            ? 'a load balancer or an App server'
+            : 'an App server'
     return `${sourceName} can only call ${allowed}, not ${targetName}.`
   }
   if (project.edges.some((edge) => edge.from === from && edge.to === to)) {
@@ -94,11 +118,19 @@ export function connectionProblem(project: Project, from: string, to: string): s
     const server = project.nodes.find((node) => node.id === group.to)!
     return `${sourceName} already has its group of servers. Raise the instance count of ${displayName(server)} instead.`
   }
+  if (source.type === 'rate-limiter' && group) {
+    const behind = project.nodes.find((node) => node.id === group.to)!
+    return `${sourceName} already protects ${displayName(behind)}. Use another rate limiter for something else.`
+  }
+  if (source.type === 'websocket' && group) {
+    const behind = project.nodes.find((node) => node.id === group.to)!
+    return `${sourceName} already passes everything to ${displayName(behind)}.`
+  }
   if (source.type === 'queue' && group) {
     const server = project.nodes.find((node) => node.id === group.to)!
     return `${sourceName} already has its consumer. Raise the instance count of ${displayName(server)} instead.`
   }
-  if (reaches(project, to, from)) {
+  if (!sendsBack(source.type, target.type) && reaches(project, to, from)) {
     return `That would make a loop: ${targetName} already leads to ${sourceName}.`
   }
   return null

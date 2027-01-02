@@ -13,13 +13,13 @@ export function Workspace() {
   const { screenToFlowPosition } = useReactFlow()
 
   /** For clicks and the keyboard: place it in view, without covering anything. */
-  function addAtCentre(type: ComponentType) {
+  function addAtCentre(type: ComponentType, params?: Record<string, unknown>) {
     const box = canvas.current?.getBoundingClientRect()
     if (!box) return
     const centre = screenToFlowPosition({ x: box.x + box.width / 2, y: box.y + box.height / 2 })
     const { project, add } = useDesignStore.getState()
     const preferred = { x: centre.x - NODE_WIDTH / 2, y: centre.y - NODE_HEIGHT / 2 }
-    add(type, freePosition(project, preferred))
+    add(type, freePosition(project, preferred), params)
   }
 
   return (

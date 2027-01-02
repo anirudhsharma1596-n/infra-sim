@@ -13,13 +13,15 @@ import { Solution } from './Solution.tsx'
 
 function goalsOf(scenario: Scenario, budgetUsd: number) {
   const { traffic } = scenario.createProject()
-  const { requests, maxErrorRate } = scenario.load
+  const { requests, maxErrorRate, maxQueueWaitS } = scenario.load
   const targets = requests.map(({ label, p99Ms }) => `${label} under ${time(p99Ms)}`).join(', ')
+  const waits =
+    maxQueueWaitS === undefined ? '' : ` No message waits more than ${maxQueueWaitS} s to be handled.`
   return [
     { name: 'It works', detail: `All ${scenario.tests.length} tests pass.` },
     {
       name: 'It handles the traffic',
-      detail: `At ${count(traffic.rps)} requests a second, p99 stays at: ${targets}. Under ${percent(maxErrorRate)} of requests fail.`,
+      detail: `At ${count(traffic.rps)} requests a second, p99 stays at: ${targets}. Under ${percent(maxErrorRate)} of requests fail.${waits}`,
     },
     {
       name: 'It survives, within budget',

@@ -2,7 +2,7 @@
 // any free tier. Prices are in US dollars. Anything AWS doesn't publish, or that
 // couldn't be read on its own pages, is marked as an estimate.
 import type { Tier } from '../../engine/cost/cost.ts'
-import { guess, near, official } from './types.ts'
+import { guess, near, official, type Fact } from './types.ts'
 
 const PRICES = 'https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws'
 const DOCS = 'https://docs.aws.amazon.com'
@@ -44,10 +44,18 @@ const url = {
   lambdaMemory: `${DOCS}/lambda/latest/dg/configuration-memory.html`,
   embedPrices: `${PRICES}/AmazonBedrock/current/us-east-1/index.json`,
   embedModel: `${DOCS}/bedrock/latest/userguide/titan-embedding-models.html`,
+  mskPrices: `${PRICES}/AmazonMSK/current/us-east-1/index.json`,
+  mskPartitions: `${DOCS}/msk/latest/developerguide/bestpractices.html`,
+  mskLimits: `${DOCS}/msk/latest/developerguide/limits.html`,
+  mskDefaults: `${DOCS}/msk/latest/developerguide/msk-default-configuration.html`,
+  snsPrices: `${PRICES}/AmazonSNS/current/us-east-1/index.json`,
+  snsLimits: `${DOCS}/general/latest/gr/sns.html`,
+  snsMessages: `${DOCS}/sns/latest/api/API_Publish.html`,
   sqsPrices: `${PRICES}/AWSQueueService/current/us-east-1/index.json`,
   sqsRequests: `${SITE}/sqs/pricing/`,
   sqsMessages: `${DOCS}/AWSSimpleQueueService/latest/SQSDeveloperGuide/quotas-messages.html`,
   sqsQueues: `${DOCS}/AWSSimpleQueueService/latest/SQSDeveloperGuide/quotas-queues.html`,
+  socketLimits: `${DOCS}/apigateway/latest/developerguide/apigateway-execution-service-websocket-limits-table.html`,
 }
 
 const instance = (
@@ -264,6 +272,70 @@ export const sqs = {
   inFlight: official(120_000, url.sqsQueues, 'Approximate: messages taken but not yet deleted'),
 }
 
+/** Standard topics. */
+export const sns = {
+  /** Per million messages published. */
+  publishTiers: tiers([null, 0.5]),
+  /** Per million copies sent to your own servers. Copies to SQS and Lambda are free. */
+  httpTiers: tiers([null, 0.6]),
+  source: url.snsPrices,
+  publishPerS: official(30_000, url.snsLimits, 'A quota for the whole account, which can be raised'),
+  subscriptions: official(12_500_000, url.snsLimits, 'For each topic'),
+  maxMessageKb: official(256, url.snsMessages, 'Up to 1,024 if the topic allows it'),
+}
+
+/** A fact read the day after the others. */
+const later = (value: number, source: string, note?: string): Fact => ({
+  ...official(value, source, note),
+  checkedOn: '2027-01-02',
+})
+
+/** Standard brokers. */
+const broker = (vcpu: number, memoryGiB: number, hourlyUsd: number, partitions: number) => ({
+  vcpu: later(vcpu, url.mskPrices),
+  memoryGiB: later(memoryGiB, url.mskPrices),
+  hourlyUsd: later(hourlyUsd, url.mskPrices),
+  partitions: later(partitions, url.mskPartitions, 'Recommended, counting every copy'),
+})
+
+export const mskBrokers = {
+  'kafka.t3.small': broker(2, 2, 0.0456, 300),
+  'kafka.m5.large': broker(2, 8, 0.21, 1000),
+  'kafka.m7g.large': broker(2, 8, 0.204, 1000),
+  'kafka.m7g.xlarge': broker(4, 16, 0.408, 1000),
+}
+
+export const msk = {
+  /** Provisioned storage on the brokers. Copying between brokers is free. */
+  storageUsdPerGbMonth: later(0.1, url.mskPrices),
+  defaultPartitions: later(1, url.mskDefaults, 'num.partitions'),
+  copies: later(3, url.mskDefaults, 'With brokers in 3 zones, and 2 with 2'),
+  maxBrokers: later(60, url.mskLimits, '30 for clusters run by ZooKeeper'),
+  /**
+   * Events a broker takes in a second, its copies of others' included. AWS
+   * gives no figure for Standard brokers.
+   */
+  eventsPerBroker: {
+    'kafka.t3.small': guess(3_000),
+    'kafka.m5.large': guess(15_000),
+    'kafka.m7g.large': guess(20_000),
+    'kafka.m7g.xlarge': guess(40_000),
+  },
+}
+
+/** API Gateway's WebSocket API. */
+export const socket = {
+  /** Per million messages, in or out. A message over 32 KB counts more than once. */
+  messageTiers: tiers([1e9, 1], [null, 0.8]),
+  source: url.apiPrices,
+  usdPerMillionMinutes: later(0.25, url.apiPrices),
+  rps: later(10_000, url.apiLimits, 'A quota for the whole account, which can be raised'),
+  connectsPerS: later(500, url.socketLimits, 'A quota for the whole account, which can be raised'),
+  maxHours: later(2, url.socketLimits),
+  idleMinutes: later(10, url.socketLimits),
+  maxMessageKb: later(128, url.socketLimits),
+}
+
 /** The share of each month AWS promises a service is up, before it owes credit. */
 export const sla = {
   ec2OneZone: official(0.995, `${SITE}/compute/sla/`, 'One instance'),
@@ -282,6 +354,12 @@ export const sla = {
   alb: official(0.9999, `${SITE}/elasticloadbalancing/sla/`),
   nat: official(0.999, `${SITE}/vpc/sla/`),
   sqs: official(0.999, `${SITE}/messaging/sla/`),
+  sns: official(0.999, `${SITE}/messaging/sla/`),
+  // The page starts giving credit below this, without stating it as the promise.
+  msk: {
+    ...near(0.999, `${SITE}/msk/sla/`, 'Credit is owed below this, for brokers in two or more zones'),
+    checkedOn: '2027-01-02',
+  },
 }
 
 /** Sizes AWS doesn't publish, chosen for the exercise. */
@@ -294,6 +372,8 @@ export const assumed = {
   cdnAtOnce: guess(1000),
   storageAtOnce: guess(500),
   balancerAtOnce: guess(10_000),
+  /** In two zones, so that losing one doesn't stop it. */
+  limiterServers: guess(2),
   queueLength: guess(1000),
   serverStartS: guess(180),
   /** For counting the tokens in a chat. */

@@ -2,6 +2,7 @@
 // what it charges, what AWS promises, and where each number came from.
 import type { Charge } from '../engine/cost/cost.ts'
 import type { NodeModel } from '../engine/load/types.ts'
+import type { LimiterRule } from '../engine/load/limiter.ts'
 import type { NetworkRules } from '../engine/network.ts'
 import type { Project, ProjectNode } from '../engine/project.ts'
 import {
@@ -17,10 +18,14 @@ import {
   ec2Types,
   embeddings,
   lambda,
+  msk,
+  mskBrokers,
   nat,
   rds,
   s3,
   sla,
+  sns,
+  socket,
   sqs,
   transfer,
 } from './facts/aws.ts'
@@ -28,6 +33,7 @@ import * as engines from './facts/engines.ts'
 import { serviceMs } from './facts/latency.ts'
 import { near, official, type Fact } from './facts/types.ts'
 import { valuesOf, type Values } from './settings.ts'
+import type { ComponentType } from './types.ts'
 
 /** A number the app relies on, ready to show with where it came from. */
 export interface Numbered {
@@ -104,11 +110,21 @@ const internetOut: Charge = {
   source: transfer.source,
 }
 
-/** The load balancer's health checks, if every caller of a node goes through one. */
+/** What a server asks for its work, rather than being sent it. */
+const asked = (type: ComponentType) => type === 'queue' || type === 'stream'
+
+/**
+ * How servers that are gone stop getting work: a load balancer's health checks,
+ * or a queue or a stream, which only give work to a server that asks. Null if
+ * some caller is neither.
+ */
 function balancerFor(project: Project, id: string) {
   const callers = project.edges
     .filter((edge) => edge.to === id)
     .map((edge) => project.nodes.find((node) => node.id === edge.from)!)
+  if (callers.length && callers.every((caller) => asked(caller.type))) {
+    return { pull: true, leastOutstanding: true, noticeS: 0, rejoinS: 0 }
+  }
   if (!callers.length || callers.some((caller) => caller.type !== 'load-balancer')) return null
 
   const values = valuesOf('load-balancer', callers[0]!.params.aws)
@@ -274,6 +290,51 @@ const none: Setup = { model: null, charges: [], promise: null, numbers: [] }
 const builders: Record<ProjectNode['type'], Builder> = {
   users: () => none,
 
+  websocket: (values) => ({
+    // A managed service: past its quota it turns messages away.
+    model: {
+      kind: 'limit',
+      serviceMs: serviceMs.websocket.value,
+      spread: 0.3,
+      readRps: values.rateLimit as number,
+      writeRps: 0,
+    },
+    charges: [
+      {
+        kind: 'request',
+        what: 'Messages in and out',
+        side: 'read',
+        tiers: socket.messageTiers,
+        per: 1_000_000,
+        units: 1,
+        source: socket.source,
+        estimate: false,
+      },
+      {
+        kind: 'connection-minutes',
+        what: 'Open connections',
+        connections: values.connections as number,
+        usdPerMillion: socket.usdPerMillionMinutes,
+      },
+    ],
+    promise: sla.apiGateway,
+    numbers: [
+      numbered('Messages a second, for the whole account', socket.rps),
+      numbered('New connections a second', socket.connectsPerS),
+      numbered('Longest a connection stays open', socket.maxHours, (n) => `${n} hours`),
+      numbered('Closed after no messages for', socket.idleMinutes, (n) => `${n} minutes`),
+      numbered('Largest message', socket.maxMessageKb, (n) => `${n} KB`),
+      numbered(
+        'Price per million messages, first tier',
+        official(socket.messageTiers[0]!.usd, socket.source),
+        usd,
+      ),
+      numbered('Price per million connection minutes', socket.usdPerMillionMinutes, usd),
+      took(serviceMs.websocket),
+      promised(sla.apiGateway),
+    ],
+  }),
+
   'api-gateway': (values) => {
     const type = api.types[values.apiType as 'http' | 'rest']
     return {
@@ -341,6 +402,34 @@ const builders: Record<ProjectNode['type'], Builder> = {
       promised(sla.cloudfront),
     ],
   }),
+
+  'rate-limiter': (values) => {
+    const type = ec2Types['t3.small']
+    const servers = assumed.limiterServers.value
+    const leaky = values.algorithm === 'leaky-bucket'
+    return {
+      model: {
+        kind: 'limiter',
+        algorithm: values.algorithm as LimiterRule['algorithm'],
+        rps: values.limitRps as number,
+        windowS: values.windowS as number,
+        burst: (leaky ? values.queueSize : values.bucketSize) as number,
+        serviceMs: serviceMs['rate-limiter'].value,
+        spread: 0.3,
+      },
+      charges: [
+        { kind: 'hourly', what: 't3.small servers', units: servers, usdPerHour: type.hourlyUsd },
+        internetOut,
+      ],
+      promise: sla.ec2TwoZones,
+      numbers: [
+        numbered('Servers it runs on', assumed.limiterServers),
+        numbered('Price per server hour', type.hourlyUsd, usd),
+        took(serviceMs['rate-limiter']),
+        promised(sla.ec2TwoZones),
+      ],
+    }
+  },
 
   'load-balancer': () => ({
     model: pool('load-balancer', assumed.balancerAtOnce.value, 0.3),
@@ -883,12 +972,106 @@ const builders: Record<ProjectNode['type'], Builder> = {
     ],
   }),
 
+  notifications: () => ({
+    // A managed service: past its publishing quota it turns messages away.
+    model: {
+      kind: 'limit',
+      serviceMs: serviceMs.notifications.value,
+      spread: 0.3,
+      readRps: sns.publishPerS.value,
+      writeRps: 0,
+    },
+    charges: [
+      {
+        kind: 'request',
+        what: 'Messages published',
+        side: 'read',
+        tiers: sns.publishTiers,
+        per: 1_000_000,
+        units: 1,
+        source: sns.source,
+        estimate: false,
+      },
+      // The load run counts these copies as writes.
+      {
+        kind: 'request',
+        what: 'Copies sent to your servers',
+        side: 'write',
+        tiers: sns.httpTiers,
+        per: 1_000_000,
+        units: 1,
+        source: sns.source,
+        estimate: false,
+      },
+    ],
+    promise: sla.sns,
+    numbers: [
+      numbered('Price per million messages published', official(sns.publishTiers[0]!.usd, sns.source), usd),
+      numbered('Price per million copies to your servers', official(sns.httpTiers[0]!.usd, sns.source), usd),
+      numbered('Copies to queues and functions', official(0, sns.source), () => 'free'),
+      numbered('Messages published a second, at most', sns.publishPerS),
+      numbered('Listeners for one topic, at most', sns.subscriptions),
+      numbered('Largest message', sns.maxMessageKb, (n) => `${count(n)} KB`),
+      took(serviceMs.notifications),
+      promised(sla.sns),
+    ],
+  }),
+
+  stream: (values) => {
+    const typeName = values.brokerType as keyof typeof mskBrokers
+    const broker = mskBrokers[typeName]
+    const brokers = values.brokers as number
+    const partitions = values.partitions as number
+    const perBroker = msk.eventsPerBroker[typeName]
+    // One copy in each zone, and there are at most three.
+    const copies = Math.min(msk.copies.value, brokers)
+
+    return {
+      model: {
+        kind: 'stream',
+        partitions,
+        // Every event is written once for each copy.
+        rps: (brokers * perBroker.value) / copies,
+        serviceMs: serviceMs.stream.value,
+        spread: 0.3,
+      },
+      charges: [
+        { kind: 'hourly', what: `${typeName} brokers`, units: brokers, usdPerHour: broker.hourlyUsd },
+        {
+          kind: 'storage',
+          what: 'Disks for the events',
+          gb: brokers * (values.diskGb as number),
+          usdPerGbMonth: msk.storageUsdPerGbMonth,
+        },
+      ],
+      promise: sla.msk,
+      numbers: [
+        numbered('Price per broker hour', broker.hourlyUsd, usd),
+        numbered('Price per GB of disk a month', msk.storageUsdPerGbMonth, usd),
+        numbered('Events each broker takes a second', perBroker),
+        numbered('Copies of every event', msk.copies, () => `${copies}`),
+        numbered('Partitions a broker can hold', broker.partitions),
+        numbered('Partitions of a new topic', msk.defaultPartitions),
+        numbered('Brokers in one cluster, at most', msk.maxBrokers),
+        took(serviceMs.stream),
+        promised(sla.msk),
+      ],
+    }
+  },
+
   // Another company's service: nothing to size, and no price of AWS's.
   payment: () => ({
     model: pool('payment', 10_000, 0.3, { queueMax: 10_000 }),
     charges: [],
     promise: null,
     numbers: [took(serviceMs.payment)],
+  }),
+
+  'email-sms': () => ({
+    model: pool('email-sms', 10_000, 0.3, { queueMax: 10_000 }),
+    charges: [],
+    promise: null,
+    numbers: [took(serviceMs['email-sms'])],
   }),
 
   'virtual-network': (values) => {

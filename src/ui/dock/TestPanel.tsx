@@ -1,4 +1,4 @@
-import { describePath } from '../../engine/logic/path.ts'
+import { describeAnswers, describePath } from '../../engine/logic/path.ts'
 import type { ScenarioTest } from '../../engine/logic/types.ts'
 import { scenarioOf } from '../../scenarios/index.ts'
 import { useDesignStore } from '../../store/designStore.ts'
@@ -103,13 +103,20 @@ function TestRow({ test, number, result, showAnswer }: TestRowProps) {
               Show {error.component}, line {error.line}
             </button>
           )}
+          {result.run.others && (
+            <p data-testid="together">
+              Sent {result.run.others.length + 1} at the same moment:{' '}
+              {describeAnswers([result.run, ...result.run.others])}.
+            </p>
+          )}
           {showAnswer && result.run.response && (
             <p className="text-xs break-all">
               Answer: {result.run.response.status} <code>{answerText(result.run.response.body)}</code>
             </p>
           )}
           <p className="text-xs text-muted">
-            Path: <code>{describePath(result.run.trace)}</code> · {result.run.timeMs} ms (estimate)
+            {result.run.others ? 'Path of the first' : 'Path'}:{' '}
+            <code>{describePath(result.run.trace)}</code> · {result.run.timeMs} ms (estimate)
           </p>
         </div>
       )}

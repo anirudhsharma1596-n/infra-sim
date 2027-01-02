@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { labIds, labs, type LabId } from '../../src/engine/labs/index.ts'
+import { tasksPerSecond } from '../../src/engine/labs/pool.ts'
 import { runLab } from '../../src/engine/labs/types.ts'
 import { starters } from '../../src/labs/index.ts'
 import { solution as balancer } from '../../src/labs/balancer/solution.ts'
@@ -8,6 +9,7 @@ import { solution as cache } from '../../src/labs/cache/solution.ts'
 import { solution as dpo } from '../../src/labs/dpo/solution.ts'
 import { solution as hashing } from '../../src/labs/hashing/solution.ts'
 import { solution as limiter } from '../../src/labs/limiter/solution.ts'
+import { solution as pool } from '../../src/labs/pool/solution.ts'
 import { solution as rlhf } from '../../src/labs/rlhf/solution.ts'
 import { solution as sft } from '../../src/labs/sft/solution.ts'
 import { solution as topK } from '../../src/labs/topk/solution.ts'
@@ -19,6 +21,7 @@ const solutions: Record<LabId, string> = {
   'cache-eviction': cache,
   'rate-limiter': limiter,
   'load-balancing': balancer,
+  'thread-pool': pool,
   'bloom-filter': bloom,
   autocomplete: trie,
   'top-k': topK,
@@ -124,6 +127,72 @@ describe('load balancing', () => {
     const wrong = `function pick(servers) { return servers[0] }`
 
     expect(passed('load-balancing', wrong)[0]).toBe(false)
+  })
+})
+
+describe('thread pool', () => {
+  /** A pool written as its two answers, with busy and line kept for it. */
+  const made = (submit: string, finish: string) => `function createPool(workers, maxWaiting) {
+  let busy = 0
+  const line = []
+  return {
+    submit(task) {
+      ${submit}
+    },
+    finish(task) {
+      ${finish}
+    },
+  }
+}`
+  const takeFirst = `if (line.length) return line.shift()
+      busy--
+      return null`
+  const bounded = `if (busy < workers) {
+        busy++
+        return 'run'
+      }
+      if (line.length >= maxWaiting) return 'reject'
+      line.push(task)
+      return 'wait'`
+
+  it('finds that a thread for every task has no limit', () => {
+    expect(passed('thread-pool', starters['thread-pool'])).toEqual([Y, N, N, N, N, N])
+  })
+
+  it('finds a line with no end', () => {
+    const endless = made(bounded.replace("return 'reject'", "{ line.push(task); return 'wait' }"), takeFirst)
+
+    expect(passed('thread-pool', endless)).toEqual([Y, Y, Y, N, Y, Y])
+  })
+
+  it('finds a pool that takes the newest task first', () => {
+    const stack = made(bounded, takeFirst.replace('line.shift()', 'line.pop()'))
+
+    expect(passed('thread-pool', stack)).toEqual([Y, Y, Y, Y, Y, N])
+  })
+
+  it('finds threads that are never given the next task', () => {
+    const idle = made(bounded, `busy--
+      return null`)
+
+    expect(passed('thread-pool', idle).slice(4)).toEqual([N, N])
+  })
+
+  it('finds threads that are never freed', () => {
+    const stuck = made(bounded, `return line.length ? line.shift() : null`)
+
+    expect(passed('thread-pool', stuck)[0]).toBe(false)
+  })
+
+  it('finds that more threads help only with work that waits', () => {
+    expect([4, 16, 64].map((threads) => tasksPerSecond(threads, 100, 0))).toEqual([40, 40, 40])
+    expect([4, 16, 64].map((threads) => tasksPerSecond(threads, 10, 90))).toEqual([40, 160, 400])
+  })
+
+  it('does not start a task that is not waiting', () => {
+    const wrong = made(bounded, `return task`)
+
+    expect(passed('thread-pool', wrong).slice(4)).toEqual([N, N])
   })
 })
 

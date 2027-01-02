@@ -4,6 +4,7 @@ import { solution as bloom } from '../../src/labs/bloom/solution.ts'
 import { solution as cache } from '../../src/labs/cache/solution.ts'
 import { solution as dpo } from '../../src/labs/dpo/solution.ts'
 import { solution as limiter } from '../../src/labs/limiter/solution.ts'
+import { solution as pool } from '../../src/labs/pool/solution.ts'
 import { solution as rlhf } from '../../src/labs/rlhf/solution.ts'
 import { solution as sft } from '../../src/labs/sft/solution.ts'
 import { solution as topK } from '../../src/labs/topk/solution.ts'
@@ -38,6 +39,12 @@ const labs: {
     entry: 'pick',
     solution: balancer,
     shows: (page) => expect(page.getByTestId('balancer-row').last()).toContainText('Yours'),
+  },
+  {
+    link: 'Thread pool',
+    entry: 'createPool',
+    solution: pool,
+    shows: (page) => expect(page.getByTestId('thread')).toHaveCount(3),
   },
   {
     link: 'Bloom filter',

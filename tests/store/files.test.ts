@@ -1,5 +1,9 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
+import { referenceProject as orders } from '../../src/scenarios/orders/solution.ts'
+import { referenceProject as tickets } from '../../src/scenarios/tickets/solution.ts'
+import { referenceProject as clicks } from '../../src/scenarios/clicks/solution.ts'
+import { referenceProject as livechat } from '../../src/scenarios/livechat/solution.ts'
 import { referenceProject as shop } from '../../src/scenarios/ecommerce/solution.ts'
 import { referenceProject as chatbot } from '../../src/scenarios/chatbot/solution.ts'
 import { referenceProject as shortener } from '../../src/scenarios/shortener/solution.ts'
@@ -36,6 +40,10 @@ describe('readProjectFile', () => {
     ['streaming', referenceProject],
     ['url-shortener', shortener],
     ['shop', shop],
+    ['order-placed', orders],
+    ['tickets-oversold', tickets],
+    ['track-every-click', clicks],
+    ['live-chat', livechat],
     ['chatbot', chatbot],
   ])('has an example %s solution that matches the reference code and opens', async (name, make) => {
     const example = JSON.parse(readFileSync(`examples/${name}-solution.json`, 'utf8'))

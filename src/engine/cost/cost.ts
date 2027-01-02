@@ -43,6 +43,8 @@ export type Charge =
       estimate: boolean
     }
   | { kind: 'storage'; what: string; gb: number; usdPerGbMonth: Fact }
+  /** Paid for each minute each connection stays open. */
+  | { kind: 'connection-minutes'; what: string; connections: number; usdPerMillion: Fact }
   /** Paid for the time code runs, by the memory it is given. */
   | { kind: 'run-time'; what: string; gb: number; tiers: Tier[]; source: string }
   /** Paid per GB read or passed through. */
@@ -159,6 +161,10 @@ export function monthlyCost(items: Billed[]): CostReport {
           // Counted tokens are worked out from the length of the text.
           charge.estimate || counted > 0,
         )
+      } else if (charge.kind === 'connection-minutes') {
+        const { connections, usdPerMillion } = charge
+        const millions = (connections * HOURS * 60) / 1_000_000
+        add('requests', millions * usdPerMillion.value, usdPerMillion.source, usdPerMillion.estimate)
       } else if (charge.kind === 'run-time') {
         const gbSeconds = (usage.running ?? 0) * charge.gb * SECONDS
         // How long each run takes is an estimate.

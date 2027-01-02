@@ -81,8 +81,9 @@ AI models are simulated with scripted answers: no API key, no cost, the same res
   Tabler icon (`src/ui/ComponentIcon.tsx`). The colour goes on the icon only, because a box's
   border shows how it is coping under load.
 - The app starts on the Problems page (`#/`, and anything it doesn't know). The screen is in the
-  address: canvases `#/streaming`, `#/shortener`, `#/shop`, `#/chatbot`, `#/blank`, labs
-  `#/lab/<id>`.
+  address: canvases `#/streaming`, `#/shortener`, `#/shop`, `#/orders`, `#/tickets`, `#/clicks`,
+  `#/livechat`, `#/chatbot`,
+  `#/blank`, labs `#/lab/<id>`.
 - Only canvases have the menu of boxes, one line each. The way back is "Problems" or the title
   in the header. Browser tests move between screens with `open` in `tests/e2e/open.ts`.
 - A lab is: a `defineLab` in `src/engine/labs` (what the code is asked and how it is judged,
@@ -90,8 +91,8 @@ AI models are simulated with scripted answers: no API key, no cost, the same res
   line in `route.ts` and `sections.ts`. Lab code runs in the same sandbox and is saved apart from
   the design (`labs` table). Answers coming back from the sandbox are checked against the lab's
   schema.
-- There are ten labs: hashing, cache eviction, rate limiter, load balancing, Bloom filter,
-  autocomplete, top K, and the SFT, DPO and RLHF lessons. The lessons use a toy model with four
+- There are eleven labs: hashing, cache eviction, rate limiter, load balancing, thread pool,
+  Bloom filter, autocomplete, top K, and the SFT, DPO and RLHF lessons. The lessons use a toy model with four
   scores (`labs/model.ts`); real RLHF samples answers and uses PPO, and the screen says so.
 - Rings in the hashing lab are told apart by position and letter, not only colour.
 
@@ -116,6 +117,16 @@ AI models are simulated with scripted answers: no API key, no cost, the same res
   is agreed.
 - Left out of step 4: Raft and other consensus, running your sharding or rate-limit code inside
   boxes, and Azure.
+- The Rate limiter box with four types is done (2027-01-02).
+- Agreed next, one step at a time (2027-01-01):
+  1. Notifications (Amazon SNS) and the "Order placed" problem. **Done 2027-01-01.**
+  2. A "Thread pool" lab and a "Tickets oversold" problem (locks, race conditions). Goroutines
+     are Go, which isn't supported, so the lab teaches the same idea and says how they differ.
+     **Done 2027-01-02.**
+  3. Kafka (Amazon MSK) and "Track every click" (partitions, consumer groups, replay).
+     **Done 2027-01-02.**
+  4. WebSocket (API Gateway) and "Live chat" (open connections, server push). **Done
+     2027-01-02.** That finishes the list: nothing further is agreed.
 - Code can be written in JavaScript or Python, everywhere code is written (2027-01-01). Java and
   Go were asked about and left out: Java would need a paid licence or a server.
 
@@ -186,6 +197,26 @@ AI models are simulated with scripted answers: no API key, no cost, the same res
   use the two-server design from `tests/e2e/twoServers.ts`.
 - The blank canvas has no stars.
 
+## How the rate limiter works
+
+- `rate-limiter` (idPrefix `limiter`) is a `forward` box with one target. It runs on two of your
+  own `t3.small` servers, as AWS has no such box. A refused request gets 429.
+- Its four types are one setting (`algorithm`), listed in `catalog/rateLimiter.ts`. In the menu it
+  opens into them (`typesOf` in `ui/nav/sections.ts`). A new box with types goes there too.
+- The load maths is `engine/load/limiter.ts`, one step a second, so windows are whole seconds
+  (2–60). In tests it only passes requests on.
+- A leaky bucket sends on what leaves the line, not what has just arrived: `countVisits` notes the
+  limiters a call passed (`behind`), and `flows` scales what is behind them.
+- A sliding window is the exact kind, so under a long flood it lets traffic through in jumps, as
+  a fixed one does. They differ where a burst crosses two windows. A token bucket starts full.
+- A limiter at over 100% is holding requests back, not overloaded: `NodeTick.limit` says so to the
+  canvas, stars and coach.
+- Not modelled: the limiter running out of room itself, its two servers sharing a count (real ones
+  keep it in Redis), limits per user, and clients trying again after a 429.
+- Agreed 2027-01-02: this before Kafka. A fifth type running the Rate limiter lab's code, and
+  types for other boxes, were mentioned for later but not agreed.
+- Estimates: 1 ms a request, and running two servers.
+
 ## How the queue works
 
 - `queue` is Amazon SQS and `payment` is a provider outside AWS, which takes about 1.5 s. A queue
@@ -196,7 +227,98 @@ AI models are simulated with scripted answers: no API key, no cost, the same res
   after the queue is not part of the user's latency or availability.
 - Cost is three SQS requests a message. The payment provider's own charges are not counted.
 - Not modelled: dead-letter queues, ordering, duplicate delivery, batches.
+- A server behind a queue asks for its messages, so one that has stopped gets none
+  (`balancer.pull` in `catalog/setup.ts`).
 - Estimates: time to send a message and to take a payment.
+
+## How buying at the same time works
+
+- A test may list more requests in `together`. They arrive at the same moment, and each runs on
+  a server of its own (`world.apart()` in `logic/run.ts`): fresh code and memory, shared stores.
+  So a lock in memory fails, as it would with several servers. What they answered is in
+  `RequestRun.others`.
+- Databases and the cache check and write in one step: `put` (or `set`) with `onlyIf` (`'missing'`,
+  or the fields that must still be the same), `add` (a sum with a least value `min`) and `delete`.
+  Refused is 409. Object storage takes them too, though it isn't listed there.
+- "Tickets oversold" (`scenarios/tickets`) starts wired, with a checkout that oversells. The
+  worked answer uses `add`; trying `onlyIf` again after a 409 earns 3 stars too; a lock kept in
+  the database passes but costs more than the budget, for its two extra writes a buyer.
+- Not modelled, and the Goals say so: in load runs buyers never get in each other's way, so a
+  lock doesn't slow them and a clash is never tried again. Nor is DynamoDB's limit on one
+  partition, or a lock whose holder stops.
+- The "Thread pool" lab starts no threads: it tells the code when tasks arrive and finish. Its
+  table of pool sizes is a simple formula (`tasksPerSecond`), not a measurement.
+
+## How notifications work
+
+- `notifications` (idPrefix `topic`) is Amazon SNS. Sending returns 202, and after Users is
+  answered everything it points to (queues, app servers, functions) gets its own copy.
+- In load runs a topic's visit is `push`: counted at once, but nobody waits for it. A queue is
+  what holds a message; a server told straight away that can't take it loses it.
+- SNS can't reach a server in a private subnet: it needs a queue between them.
+- Cost: $0.50 per million published, $0.60 per million copies to your own servers, and nothing
+  for copies to queues and functions. The real limit of 30,000 a second is modelled.
+- `email-sms` is a provider outside AWS (`{ op: 'email' | 'sms', to, text }`), like `payment`.
+  Its charges are not counted. SNS can really send both itself; the box's help says so.
+- A challenge may set `load.maxQueueWaitS` (Order placed: 5 s). Then waiting messages are a
+  target for the second and third stars, and the Load tab says so.
+- Not modelled: SNS retries, filtering, message envelopes, FIFO topics, data transfer.
+- Estimates: time to publish (15 ms) and to send an email or text (500 ms).
+
+## How Kafka works
+
+- `stream` (idPrefix `stream`, labelled "Kafka") is Amazon MSK with Standard brokers. Code sends
+  it `{ key, value }` and gets 202 with `{ partition, offset }`. The same key goes to the same
+  partition; without a key they are taken in turn.
+- Every box it points to is a reader of its own (a consumer group) and gets every event, as
+  `{ key, value, partition, offset }`, one at a time in each partition. An answer that isn't 2xx
+  leaves the event and everything behind it in that partition, to be tried after a later request.
+- In tests, readers catching up finish the partition with the newest event first, so code that
+  needs an order across partitions fails (`engine/logic/stream.ts`).
+- A test may have `before`: requests sent first (with things `down`), then components that lose
+  what they held (`lost`), and `replay`, which sends every reader back to the start. It runs in a
+  world of its own. What readers did while catching up is in `RequestRun.caughtUp`, and the
+  test's own `down` still holds for it.
+- In load runs each reader has its own backlog (`QueueSummary.reader`) and gets through
+  partitions ÷ time for one event. A key that is the same for everyone uses only its partition.
+  The brokers turn away events past what they can take. A reader's work isn't part of the
+  user's latency.
+- One partition is the default, as it is in Kafka.
+- Cost is brokers by the hour and their disks. Copying between brokers is free.
+- "Track every click" (`scenarios/clicks`) starts wired, counting while the user waits. The
+  worked answer has one server counting (noting `partition:offset` so a second read isn't
+  counted) and another emailing sales, with 60 partitions.
+- The load samples all click the home page, so a key made from the page is one partition.
+- Not modelled: reading in batches, how long events are kept (replay always has all of them),
+  rebalancing, a producer sending twice, brokers stopping or a zone being lost, transactions.
+  Noting an event and counting it are two writes, so a crash between them would count twice.
+- Estimates: events a broker takes (AWS gives none for Standard brokers), 5 ms to add one, and
+  the 99.9% promise (the SLA page only says credit starts below it).
+
+## How the WebSocket works
+
+- `websocket` (idPrefix `socket`) is an API Gateway WebSocket API. It passes everything Users
+  sends to the one box it points to. Code sends to a user with
+  `send('socket', { to: connection, data })`: 200, or 410 when the connection is gone.
+- An arrow from a server back to it is a push (`isPush` in `engine/design.ts`): it makes no loop,
+  and is drawn dashed under the boxes (`ui/canvas/PushEdge.tsx`).
+- A connection opens only once `/connect` is answered 2xx (at AWS you can't send to it during
+  `$connect` either), and `/disconnect` closes it before the code hears of it.
+- In tests, `before.sent` may hold `{ dies: connection }` (gone with no goodbye) and
+  `{ together: [...] }`. `apart: true` gives each request a server of its own. `run.pushed` lists
+  every send tried.
+- Databases take `addItem` and `removeItem` on a list, in one step.
+- In load runs, a request's `before` connects a room first with the learner's own code, so the
+  fan-out follows their keys. All the sends of one request share one "turned away" choice, and
+  one turned away fails the request.
+- The gateway is a rate limit, in and out together. Cost is per message and per connection
+  minute. "People connected at once" is a setting, fixed for stars like the quota.
+- "Live chat" (`scenarios/livechat`) starts wired, with each server remembering who connected.
+  Most of the bill is messages.
+- Not modelled: the quota of new connections a second, the idle and 2 hour limits, reconnect
+  storms, messages over 32 KB, data sent to users, DynamoDB's limit on one item, and connections
+  lost with a zone.
+- Estimates: 5 ms to take or send a message, and the room size and traffic.
 
 ## How a cache runs your code
 

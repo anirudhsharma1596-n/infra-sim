@@ -150,7 +150,7 @@ describe('a refused connection', () => {
     const steps = store().past.length
     store().connect('users', 'db')
     expect(store().notice).toBe(
-      'Users can only call the CDN, the API gateway or a load balancer, not Database.',
+      'Users can only call the CDN, the API gateway, a load balancer, a rate limiter or a WebSocket, not Database.',
     )
     expect(store().project.edges).toEqual([])
     expect(store().past).toHaveLength(steps)

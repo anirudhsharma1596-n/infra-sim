@@ -52,13 +52,23 @@ export function LoadPanel() {
   if (running) status = 'Running…'
   else if (latest) {
     const labels = missed(latest.result).map((type) => type.label)
-    const stuck = behind(latest.result).map((queue) => queue.component)
+    // A stream is named once, however many of its readers are behind.
+    const named = (queues: LoadResult['queues']) => [
+      ...new Set(queues.map((queue) => queue.component)),
+    ]
+    const stuck = named(behind(latest.result))
+    const limit = scenarioOf(project).load.maxQueueWaitS
+    const late = named(
+      latest.result.queues.filter((queue) => limit !== undefined && queue.oldestS > limit),
+    )
     status = labels.length
       ? `✗ Misses the targets for ${labels.join(' and ')}`
-      : stuck.length
+      : late.length
+        ? `✗ Messages wait over ${limit} s in ${late.join(' and ')}`
+        : stuck.length
         ? `▲ Every request meets its target, but work is piling up in ${stuck.join(' and ')}`
         : '✓ Meets every target'
-    tone = labels.length ? 'fail' : stuck.length ? 'warn' : 'pass'
+    tone = labels.length || late.length ? 'fail' : stuck.length ? 'warn' : 'pass'
     if (stale) {
       status += '. Something has changed since, so run again.'
       tone = 'warn'
@@ -286,9 +296,16 @@ function Queues({ result }: { result: LoadResult }) {
   return (
     <ul className="flex flex-col gap-0.5" data-testid="queues">
       {result.queues.map((queue) => (
-        <li key={queue.component}>
-          <code>{queue.component}</code>: at most <strong>{count(queue.peakBacklog)}</strong>{' '}
-          messages waiting, the longest for <strong>{count(queue.oldestS)} s</strong>.{' '}
+        <li key={`${queue.component}>${queue.reader ?? ''}`}>
+          <code>{queue.component}</code>
+          {queue.reader && (
+            <>
+              {' '}
+              for <code>{queue.reader}</code>
+            </>
+          )}
+          : at most <strong>{count(queue.peakBacklog)}</strong> {queue.reader ? 'events' : 'messages'}{' '}
+          waiting, the longest for <strong>{count(queue.oldestS)} s</strong>.{' '}
           {queue.left ? `${count(queue.left)} were left at the end.` : 'All were handled.'}
         </li>
       ))}

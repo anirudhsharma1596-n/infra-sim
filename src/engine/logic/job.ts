@@ -13,20 +13,23 @@ export function codeFor(
   const own = python ? node.python : node.code
   if (own !== undefined) return own
   const { starterCode, consumerCode } = python ? scenario.python : scenario
-  const behindQueue =
+  /** A server that is handed messages rather than users' requests. */
+  const takesMessages =
     node.type === 'app-server' &&
-    project.edges.some(
-      (edge) =>
-        edge.to === node.id &&
-        project.nodes.find((other) => other.id === edge.from)?.type === 'queue',
-    )
-  return (behindQueue && consumerCode) || (starterCode[node.type] ?? '')
+    project.edges.some((edge) => {
+      const from = edge.to === node.id && project.nodes.find((other) => other.id === edge.from)
+      const given = ['queue', 'notifications', 'stream']
+      return from && given.includes(from.type)
+    })
+  return (takesMessages && consumerCode) || (starterCode[node.type] ?? '')
 }
 
 function optionsOf(node: ProjectNode): NodeOptions | undefined {
-  if (node.type !== 'ai-model' && node.type !== 'embedding-model') return undefined
-  const values = valuesOf(node.type, node.params.aws)
-  return node.type === 'ai-model'
+  const { type } = node
+  if (type !== 'ai-model' && type !== 'embedding-model' && type !== 'stream') return undefined
+  const values = valuesOf(type, node.params.aws)
+  if (type === 'stream') return { partitions: values.partitions as number }
+  return type === 'ai-model'
     ? { toolCalls: values.toolCalls as number }
     : { dimensions: Number(values.dimensions) }
 }
@@ -60,13 +63,19 @@ export function buildJob(project: Project, scenario: Scenario): LogicJob {
     seed: project.seed,
     design: designOf(project, scenario),
     // Only plain data: the checks stay outside the sandbox.
-    requests: scenario.tests.map(({ request, entry, down, to, restarted }) => ({
-      request,
-      entry,
-      down,
-      ...(to && { to }),
-      ...(restarted && { restarted }),
-    })),
+    requests: scenario.tests.map((test) => {
+      const { request, entry, down, to, restarted, together, before, apart } = test
+      return {
+        request,
+        entry,
+        down,
+        ...(to && { to }),
+        ...(restarted && { restarted }),
+        ...(together && { together }),
+        ...(before && { before }),
+        ...(apart && { apart }),
+      }
+    }),
     data: scenario.data,
   }
 }
